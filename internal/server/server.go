@@ -55,6 +55,7 @@ type Server struct {
 	repoKey []byte
 	log     *log.Logger
 
+	dbCatalogs sync.Map // agent ID → latest opt-in database catalog
 	guestRefs  sync.Map // VM job ID → immutable set of accessible chunks
 	storeMu    sync.Mutex
 	stores     map[int64]*repo.Store

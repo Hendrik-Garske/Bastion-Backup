@@ -184,6 +184,7 @@ func (s *Server) handlePoll(w http.ResponseWriter, r *http.Request, p *principal
 	if info.VMs != nil {
 		s.saveVMs(p.AgentID, *info.VMs)
 	}
+	s.updateDatabaseCatalog(p.AgentID, info.DatabaseCatalog)
 	s.closeForgottenJobs(p.AgentID, info.RunningJob)
 
 	wake := s.wakeChan(p.AgentID)

@@ -12,6 +12,8 @@
 
 Bastion läuft auf deinem eigenen Server. In einer Weboberfläche planst du Backups, siehst fehlende Sicherungen und holst einzelne Dateien oder ganze Systeme zurück. Die Agents sichern laufende Rechner über VSS unter Windows und über LVM oder btrfs unter Linux.
 
+**Laborfunktion** · [Datenbankkopien aus nativen Sicherungspaketen](docs/DATENBANKKOPIEN.md) über einen separaten Exportagenten. Für PostgreSQL 17, MySQL 8.4 und MariaDB 11. Standardmäßig deaktiviert.
+
 **Einblick** · Anonymisierte Aufnahmen aus einer Testumgebung.
 
 [![Dashboard mit erreichbaren Agents, fehlenden Sicherungen und Backup-Verlauf](docs/images/dashboard.png)](docs/images/dashboard.png)

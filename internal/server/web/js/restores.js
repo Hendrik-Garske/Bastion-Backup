@@ -1,7 +1,7 @@
 // Restore records: what was restored, with which software, onto which hardware.
-import { h, api, dt, bytes, num, card, icon, table, pageHead, jobText } from './lib.js';
+import { h, api, can, dt, bytes, num, card, icon, table, pageHead, jobText } from './lib.js';
 
-const kindText = { restore_files: 'Dateien', restore_image: 'Systemabbild', restore_vm: 'VM', test_vm: 'Starttest' };
+const kindText = { database_export: 'Datenbankexport', restore_files: 'Dateien', restore_image: 'Systemabbild', restore_vm: 'VM', test_vm: 'Starttest' };
 const firmwareText = { uefi: 'UEFI', bios: 'BIOS' };
 
 // hardware: "LENOVO ThinkPad T14 · S/N PF2X4K1"
@@ -37,6 +37,13 @@ function hostBlock(title, host, withDisks) {
 // what was restored, and source and target side by side with their hardware.
 export function restoreDetails(r) {
   const rp = r.report || {};
+  if (r.type === 'database_export') return h('div', { class: 'restore-record' }, kv([
+    ['Datenbank', r.source || rp.items?.[0]], ['Gewählter Stand (UTC)', rp.items?.[1]?.replace('T', ' ').replace(/Z$/, '')],
+    ['Erreichte Position', rp.items?.[2]?.replace('replayed_lsn=', 'LSN ').replace(/ last_commit=.*/, '').replace('replayed_position=/bundle/', '').replace(/:(\d+)$/, ' · Position $1')],
+    rp.items?.[2]?.includes(' last_commit=') && ['Letzter Commit (UTC)', rp.items[2].split(' last_commit=')[1].replace(/\+00$/, '')], ['Exportagent', r.target_host], ['Datei', rp.target],
+    ['Größe', bytes(rp.bytes)], ['Prüfsumme', h('code', { class: 'cert-pin' }, rp.items?.[3] || '–')],
+    ['Auftrag', h('a', { href: '#/jobs/' + r.job_id }, '#' + r.job_id)], ['Benutzer', r.user],
+  ]));
   const src = r.source_info;
   const vmSource = src?.kind;
   return h('div', { class: 'restore-record' },
@@ -94,7 +101,8 @@ export async function pageRestores(query) {
   };
   return h('div', {},
     pageHead('Wiederherstellungen', 'Erfolgreiche Wiederherstellungen',
-      search, h('a', { class: 'btn', href: '/api/restores.csv' }, icon('download'), 'CSV exportieren')),
+      search, can('admin') && h('a', { class: 'btn', href: '#/database-copies' }, icon('db'), 'Datenbankkopien'),
+      h('a', { class: 'btn', href: '/api/restores.csv' }, icon('download'), 'CSV exportieren')),
     card(null, table([
       ['Zeit', r => dt(r.time)],
       ['Art', r => kindText[r.type] || r.type],
