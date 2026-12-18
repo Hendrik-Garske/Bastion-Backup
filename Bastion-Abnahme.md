@@ -1,13 +1,13 @@
 # Bastion Backup · Abnahme der VM-Konsole
 
-[Implementierungs-PR #22](https://github.com/Dust2n/Bastion-Backup/pull/22) · [Code zum Testen](https://github.com/Hendrik-Garske/Bastion-Backup/tree/30a2b367e6a7490c8dfd89b8125ff86c8c3ac559) · [Rundgang mit Beispieldaten](https://raw.githubusercontent.com/Hendrik-Garske/Bastion-Backup/ee50b6fcf73869777abefc0504bd67f684cb9ace/Bastion-Konsole.mp4)
+[Implementierungs-PR #22](https://github.com/Dust2n/Bastion-Backup/pull/22) · [Code zum Testen](https://github.com/Hendrik-Garske/Bastion-Backup/tree/699f51995aaa3b3f8f65e2af2cce4306c6a0b6e4) · [Rundgang mit Beispieldaten](https://raw.githubusercontent.com/Hendrik-Garske/Bastion-Backup/ee50b6fcf73869777abefc0504bd67f684cb9ace/Bastion-Konsole.mp4)
 
 ## Vorbereitung
 
 - [ ] Eigenes Testnetz, separaten Bastion-Server und leeren Testspeicher verwenden. Keine produktiven Agenten, Datenbanken oder Zugangsdaten übernehmen.
 - [ ] Je Plattform eine entbehrliche, startfähige Test-VM mit eindeutiger Kennung bereitstellen. In jedem Gast eine Prüfdatei anlegen und ihren SHA-256-Wert festhalten.
 - [ ] Agent auf den Testhosts für Hyper-V und Proxmox VE einrichten. ESXi als Quelle über den Proxy hinzufügen. Nur eingerichtete Plattformen sollten in der Navigation auftauchen.
-- [ ] Windows-Tests mit den erforderlichen Rechten auf dem Testsystem wiederholen. Die lokalen Fehler betrafen `TestAdoptIdentityAndRestoreNote` und `TestVMwareProxyEndToEnd`.
+- [x] Windows-Tests einschließlich `TestAdoptIdentityAndRestoreNote` und `TestVMwareProxyEndToEnd` ohne erhöhte Rechte bestanden.
 
 ## Sicherung und Wiederherstellung
 
