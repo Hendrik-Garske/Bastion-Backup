@@ -176,7 +176,18 @@ func (s *Server) handlePoll(w http.ResponseWriter, r *http.Request, p *principal
 	}
 	s.db.Exec(q, args...)
 	if info.VMTarget != nil {
-		s.db.Exec(`UPDATE agents SET vm_target=? WHERE id=?`, jsonStr(info.VMTarget), p.AgentID)
+		ti := info.VMTarget
+		// A proxy cannot opt itself in, borrow the local host's capabilities,
+		// or revive an old configuration after a host has been edited.
+		if ti.Kind == "vmware" {
+			ti.ImageVM, ti.BootTest, ti.ImageBootTest = false, false, false
+			s.db.Exec(`UPDATE agents SET vm_target=? WHERE id=? AND proxy<>'' AND ?<>'' AND json_extract(remote,'$.restore_id')=?`, jsonStr(ti), p.AgentID, ti.TargetID, ti.TargetID)
+		} else if ti.Kind == "" {
+			s.db.Exec(`UPDATE agents SET vm_target='' WHERE id=?`, p.AgentID)
+		} else {
+			ti.TargetID = ""
+			s.db.Exec(`UPDATE agents SET vm_target=? WHERE id=? AND proxy=''`, jsonStr(ti), p.AgentID)
+		}
 	}
 	if info.Hardware != nil {
 		s.db.Exec(`UPDATE agents SET hardware=? WHERE id=?`, jsonStr(info.Hardware), p.AgentID)

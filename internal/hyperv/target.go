@@ -10,7 +10,7 @@ import (
 
 // A Target is a hypervisor host on which a VM from a backup is created
 // again: a Hyper-V host (package hyperv) or a Proxmox VE host (package
-// proxmox). Restoring works like this:
+// proxmox) or an explicitly enabled ESXi proxy (package vmware).
 //  1. Create checks the options and prepares the VM.
 //  2. Disk creates each virtual disk empty and returns a writer for its raw
 //     content, into which the blocks from the backup are written.
@@ -30,13 +30,15 @@ type CSV struct {
 
 // TargetInfo describes a target for the restore dialog.
 type TargetInfo struct {
+	TargetID      string    `json:"target_id,omitempty"` // ESXi: changes on each proxy configuration
+	StagingFree   int64     `json:"staging_free,omitempty"`
 	ImageBootTest bool      `json:"image_boot_test,omitempty"`
 	BootTest      bool      `json:"boot_test,omitempty"`
 	Cluster       string    `json:"cluster,omitempty"`
 	CSVs          []CSV     `json:"csvs,omitempty"`
 	ImageVM       bool      `json:"image_vm,omitempty"`
 	ClusterError  string    `json:"cluster_error,omitempty"`
-	Kind          string    `json:"kind"`               // hyperv | proxmox
+	Kind          string    `json:"kind"`               // hyperv | proxmox | vmware
 	Switches      []string  `json:"switches,omitempty"` // hyperv: virtual switches
 	Path          string    `json:"path,omitempty"`     // hyperv: default folder for new VMs
 	Storages      []Storage `json:"storages,omitempty"` // proxmox: storages for VM disks
@@ -51,6 +53,7 @@ type Storage struct {
 
 // RestoreOptions are chosen in the restore dialog.
 type RestoreOptions struct {
+	TargetID       string `json:"target_id,omitempty"`
 	TestOnly       bool   `json:"-"`
 	Cluster        string `json:"cluster,omitempty"`
 	CSV            string `json:"csv,omitempty"`

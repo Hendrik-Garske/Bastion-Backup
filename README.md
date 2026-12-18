@@ -38,7 +38,7 @@ ZIP · [Linux AMD64](https://github.com/Dust2n/Bastion-Backup/releases/download/
 |---|---|
 | Windows und Linux | Dateien und Systemabbilder, geplante Datenprüfung und Starttests für Abbilder |
 | Hyper-V und Proxmox VE | Agent im Gast oder VM-Backups über den Host, Wiederherstellung als neue VM |
-| VMware ESXi 7 | VM-Backups ohne Agent auf dem Host (über einen Proxy-Agent), Umzug nach Hyper-V oder Proxmox VE: [Anleitung](docs/VMWARE.md) |
+| VMware ESXi 7 | VM-Backups ohne Agent auf dem Host (über einen Proxy-Agent), Umzug nach Hyper-V oder Proxmox VE, optionaler Import isolierter Kopien auf ESXi (experimentell) · [Anleitung](docs/VMWARE.md) |
 | Hyper-V-Cluster mit S2D | Wiederherstellung als hochverfügbare VM auf CSV |
 | Weboberfläche | HTTPS mit Zertifikatsdateien oder Import eines Domänenzertifikats als PFX oder P12 |
 

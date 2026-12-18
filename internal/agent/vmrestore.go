@@ -24,6 +24,9 @@ func (a *Agent) vmTarget() hyperv.Target {
 	if a.cfg.VMTarget != nil {
 		return a.cfg.VMTarget
 	}
+	if a.remote != nil {
+		return nil
+	} // Never write to the proxy itself.
 	if t := hyperv.NewTarget(); t != nil {
 		return t
 	}
@@ -35,11 +38,11 @@ func (a *Agent) vmTarget() hyperv.Target {
 
 // restoreVM creates a VM from the VM volume of a backup: the settings come
 // from vm.json, the blocks of each disk are written straight into a new
-// virtual disk of the target, without an intermediate file.
+// virtual disk of the target. An ESXi proxy stages and verifies VMDKs locally.
 func (a *Agent) restoreVM(ctx context.Context, rep *reporter, p proto.RestoreVMParams) (result proto.JobResult) {
 	target := a.vmTarget()
 	if target == nil {
-		return proto.JobResult{Message: "Dieser Rechner ist weder ein Hyper-V- noch ein Proxmox-Host"}
+		return proto.JobResult{Message: "Auf diesem Host ist kein VM-Ziel verfügbar"}
 	}
 	// the restore record is attached once the job (and its cleanup) succeeded
 	var report *proto.RestoreReport
@@ -51,6 +54,9 @@ func (a *Agent) restoreVM(ctx context.Context, rep *reporter, p proto.RestoreVMP
 	snap, err := a.c.Snapshot(ctx, p.SnapshotID)
 	if err != nil {
 		return proto.JobResult{Message: err.Error()}
+	}
+	if a.remote != nil && (snap.Kind != proto.KindVM || p.TestOnly) {
+		return proto.JobResult{Message: "ESXi-Import erfordert eine VM-Sicherung"}
 	}
 	if p.TestOnly && p.GuestID == proto.ImageTest {
 		if snap.Kind != "image" || p.RecoverySwitch == "" {
@@ -187,13 +193,27 @@ func (a *Agent) restoreVM(ctx context.Context, rep *reporter, p proto.RestoreVMP
 		return proto.JobResult{Message: err.Error()}
 	}
 	kind := "hyperv"
-	if info, err := target.Info(ctx); err == nil {
+	if a.remote != nil {
+		kind = "vmware"
+	} else if info, err := target.Info(ctx); err == nil {
 		kind = info.Kind
 	}
 	created := meta.VM
 	created.Name = p.Name
+	var destination *proto.RestoreHost
+	if a.remote != nil {
+		destination = &proto.RestoreHost{Name: a.remote.Name, Kind: "VMware ESXi", Environment: a.about}
+		created.Machine, created.CPU = "", ""
+		created.Disks = hyperv.SortDisks(created.Disks)
+		for i := range created.Disks {
+			created.Disks[i].Slot = ""
+			created.Disks[i].Path = fmt.Sprintf("Platte %d", i+1)
+		}
+	} else {
+		destination = hostRecord(kind)
+	}
 	report = &proto.RestoreReport{Software: "Bastion-Agent " + proto.Version, Target: desc, Items: []string{"VM " + meta.VM.Name},
-		Bytes: dw.written, Hardware: vmHW(created, kind), Host: hostRecord(kind),
+		Bytes: dw.written, Hardware: vmHW(created, kind), Host: destination,
 		Source: vmSource(meta.VM, meta.Host, snap)}
 	if p.TestOnly {
 		probe, available := build.(hyperv.BootProbe)

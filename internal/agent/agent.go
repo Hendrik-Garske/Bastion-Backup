@@ -34,7 +34,7 @@ type Config struct {
 	// of a remote).
 	VMHost hyperv.Host `json:"-"`
 	// VMTarget replaces the local Hyper-V or Proxmox host as restore
-	// target (tests).
+	// target (tests and opted-in ESXi proxies).
 	VMTarget hyperv.Target `json:"-"`
 }
 
@@ -143,7 +143,11 @@ func (a *Agent) vmInventory(inf *proto.AgentInfo) {
 			}
 			cancel()
 		}
-		if t := a.vmTarget(); t != nil && a.remote == nil { // a VMware host is no restore target
+		if a.remote != nil {
+			// Clear a stale advertisement even if discovery now fails.
+			inf.VMTarget = &hyperv.TargetInfo{}
+		}
+		if t := a.vmTarget(); t != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			if ti, err := t.Info(ctx); err == nil {
 				inf.VMTarget = &ti

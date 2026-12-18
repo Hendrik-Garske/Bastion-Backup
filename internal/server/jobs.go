@@ -287,11 +287,24 @@ func (s *Server) dispatch(agentID string) (*proto.Job, error) {
 			json.Unmarshal([]byte(c.params), &rp)
 			storage = s.snapStorage(rp.SnapshotID)
 		}
-		res, err := s.db.Exec(`UPDATE jobs SET status='running',started=?,updated=?,params=?,message='' WHERE id=? AND status='queued'`, now(), now(), params, c.id)
+		// Check the selected ESXi configuration in the same statement that
+		// hands out the job. A revoked or rotated target cannot run later.
+		query := `UPDATE jobs SET status='running',started=?,updated=?,params=?,message='' WHERE id=? AND status='queued'`
+		args := []any{now(), now(), params, c.id}
+		var restore proto.RestoreVMParams
+		if c.typ == proto.JobRestoreVM && json.Unmarshal([]byte(params), &restore) == nil && restore.TargetID != "" {
+			query += ` AND EXISTS (SELECT 1 FROM agents WHERE id=? AND removed=0 AND proxy<>'' AND json_extract(remote,'$.restore_id')=? AND json_extract(NULLIF(vm_target,''),'$.target_id')=?)`
+			args = append(args, agentID, restore.TargetID, restore.TargetID)
+		}
+		res, err := s.db.Exec(query, args...)
 		if err != nil {
 			return nil, err
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
+			if restore.TargetID != "" {
+				s.db.Exec("UPDATE jobs SET status='failed',finished=?,message='ESXi-Ziel geändert oder gesperrt' WHERE id=? AND status='queued'", now(), c.id)
+				s.publishJob(c.id)
+			}
 			continue
 		}
 		if storage != 0 {
