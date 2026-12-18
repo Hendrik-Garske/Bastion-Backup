@@ -75,6 +75,8 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	for _, method := range []string{"GET", "POST", "PUT", "DELETE"} {
 		mux.HandleFunc(method+" /api/boot-tests", s.admin("admin", s.handleBootTest))
 	}
+	mux.HandleFunc("GET /api/database-copies", s.admin("admin", s.handleDatabaseCatalog))
+	mux.HandleFunc("POST /api/database-copies", s.admin("admin", s.handleDatabaseCopy))
 	mux.HandleFunc("GET /api/vm-targets", s.admin("viewer", s.handleVMTargets))
 
 	mux.HandleFunc("GET /api/tokens", s.admin("admin", s.handleTokens))

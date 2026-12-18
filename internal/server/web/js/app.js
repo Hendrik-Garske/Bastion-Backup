@@ -4,6 +4,7 @@ import { pageDashboard, pageAgents, pageAgent, pageVM, pageSnapshot } from './pa
 import { pagePlans, pagePlanEdit, pageStorages, pageJobs, pageJob } from './pages-backup.js';
 import { pageRollout, pageRescue, pageSettings } from './pages-admin.js';
 import { pageRestores } from './restores.js';
+import { pageDatabaseCopies } from './database-copies.js';
 import { pageAcronis } from './acronis.js';
 import { pageBackups } from './backups.js';
 import { pageVMConsole, pagePlatforms } from './vm-console.js';
@@ -20,6 +21,7 @@ const nav = [
 const visibleLink = ([key]) => key !== 'acronis' || can('admin');
 
 const routes = [
+  [/^#\/database-copies$/, pageDatabaseCopies],
   [/^#\/platforms$/, pagePlatforms],
   [/^#\/(vms|hosts|history)(?:\?(.*))?$/, pageVMConsole],
   [/^#?\/?$/, pageDashboard], [/^#\/agents(?:\?(.*))?$/, pageAgents], [/^#\/agents\/(\w+)$/, pageAgent], [/^#\/agents\/(\w+)\/vms\/([^/?]+)$/, pageVM],
@@ -183,6 +185,12 @@ async function start() {
     highlight();
   }
   state.updateSources = updateSources;
+  if (can('admin')) api('GET', '/api/database-copies').then(hosts => {
+    if (connected.isConnected && hosts.length) {
+      sections[1].append(link(['database-copies', 'db', 'Datenbankkopien']));
+      highlight();
+    }
+  }).catch(() => {});
   if (location.hash.length > 2 && !/^#\/(vms|hosts|history|agents|platforms)(\?|$)/.test(location.hash)) {
     api('GET', '/api/agents').then(agents => {
       if (connected.isConnected && !connected.childElementCount) updateSources(agents);
@@ -198,7 +206,7 @@ function highlight() {
   if (!state.me) return;
   const hash = location.hash || '#/';
   let active = '';
-  let section = hash.startsWith('#/snapshots') ? 'backups' : (hash.match(/^#\/(\w+)/) || [, ''])[1];
+  let section = hash.startsWith('#/snapshots') ? 'backups' : (hash.match(/^#\/([\w-]+)/) || [, ''])[1];
   const platform = new URLSearchParams(hash.split('?')[1]).get('platform');
   if (section === 'vms' && platform && [...document.querySelectorAll('[data-nav]')].some(a => a.dataset.nav === 'vms?platform=' + platform))
     section += '?platform=' + platform;

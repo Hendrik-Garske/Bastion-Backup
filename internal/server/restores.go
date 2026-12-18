@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"bastion/internal/layout"
+	"bastion/internal/pitr"
 	"bastion/internal/proto"
 	"bastion/internal/repo"
 )
@@ -26,7 +27,7 @@ CREATE INDEX IF NOT EXISTS restores_time ON restores(time);`
 
 func isRestoreJob(typ string) bool {
 	switch typ {
-	case proto.JobRestoreFiles, proto.JobRestoreImage, proto.JobRestoreVM, proto.JobBootTest:
+	case proto.JobRestoreFiles, proto.JobRestoreImage, proto.JobRestoreVM, proto.JobBootTest, proto.JobDatabase:
 		return true
 	}
 	return false
@@ -70,7 +71,12 @@ func (s *Server) recordRestore(id int64, typ string, res proto.JobResult) {
 	var snapTime int64
 	src := report.Source
 	report.Source = nil // kept in its own column
-	if snap, err := s.loadSnapshot(snapID); err == nil {
+	if typ == proto.JobDatabase {
+		var r pitr.Request
+		if json.Unmarshal([]byte(params), &r) == nil {
+			source, snapTime = r.Database, r.At.Unix()
+		}
+	} else if snap, err := s.loadSnapshot(snapID); err == nil {
 		source, snapTime = snap.Hostname, snap.Time.Unix()
 		src = s.sourceOf(snap, src)
 		sourceOS = snap.OS
@@ -129,7 +135,7 @@ func (s *Server) sourceOf(snap *repo.Snapshot, src *proto.RestoreSource) *proto.
 
 func restoreKind(typ string) string {
 	return map[string]string{proto.JobRestoreFiles: "Dateien", proto.JobRestoreImage: "Systemabbild",
-		proto.JobRestoreVM: "VM", proto.JobBootTest: "Starttest"}[typ]
+		proto.JobRestoreVM: "VM", proto.JobDatabase: "Datenbankexport", proto.JobBootTest: "Starttest"}[typ]
 }
 
 func restoreTarget(host string, r *proto.RestoreReport) string {

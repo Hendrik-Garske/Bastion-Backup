@@ -7,6 +7,7 @@ import (
 	"bastion/internal/hwinfo"
 	"bastion/internal/hyperv"
 	"bastion/internal/layout"
+	"bastion/internal/pitr"
 	"bastion/internal/platform"
 	"bastion/internal/repo"
 )
@@ -33,14 +34,15 @@ type EnrollResponse struct {
 
 // AgentInfo is sent with every poll.
 type AgentInfo struct {
-	Hostname  string          `json:"hostname"`
-	OS        string          `json:"os"`
-	OSVersion string          `json:"os_version"`
-	Arch      string          `json:"arch"`
-	Version   string          `json:"version"`
-	IPs       []string        `json:"ips"`
-	MACs      []string        `json:"macs"`
-	Layout    *layout.Machine `json:"layout,omitempty"`
+	DatabaseCatalog *pitr.Catalog   `json:"database_catalog,omitempty"`
+	Hostname        string          `json:"hostname"`
+	OS              string          `json:"os"`
+	OSVersion       string          `json:"os_version"`
+	Arch            string          `json:"arch"`
+	Version         string          `json:"version"`
+	IPs             []string        `json:"ips"`
+	MACs            []string        `json:"macs"`
+	Layout          *layout.Machine `json:"layout,omitempty"`
 	// MachineID identifies the hardware (SMBIOS UUID and serial number),
 	// sent with every poll: a different machine with the same agent
 	// identity is a clone (restored image, copied VM) or new hardware.
@@ -66,6 +68,7 @@ const (
 	JobRestoreFiles = "restore_files"
 	JobRestoreImage = "restore_image"
 	JobRestoreVM    = "restore_vm"
+	JobDatabase     = "database_export"
 	// JobIdentity is no stored job: the poll answer that gives a cloned
 	// machine its own identity (IdentityParams).
 	JobIdentity  = "identity"

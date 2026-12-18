@@ -123,6 +123,7 @@ func (a *Agent) info() proto.AgentInfo {
 		a.layAt = time.Now()
 	}
 	a.vmInventory(&inf)
+	inf.DatabaseCatalog = a.databaseCatalog()
 	return inf
 }
 
@@ -300,6 +301,8 @@ func (a *Agent) runJob(ctx context.Context, job proto.Job) {
 			} else {
 				res = a.detachVMware(p)
 			}
+		case proto.JobDatabase:
+			res = a.exportDatabase(jctx, rep, job)
 		case proto.JobRestoreFiles:
 			var p proto.RestoreFilesParams
 			json.Unmarshal(job.Params, &p)
