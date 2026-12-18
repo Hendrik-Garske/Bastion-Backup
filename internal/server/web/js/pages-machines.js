@@ -552,6 +552,7 @@ function machineInfo(d, vmware) {
         pair('Betriebssystem', a.os_version || osText(a.os)),
         pair('Agent-Version', a.version),
         pair('Gruppe', a.group),
+        a.proxy && vmware ? pair('VM-Kopien', vmware.restore_enabled ? (a.hypervisor ? 'Freigegeben' : 'Freigegeben · Ziel noch nicht gemeldet') : 'Gesperrt') : null,
         a.proxy ? pair('Proxy', h('a', { href: '#/agents/' + a.proxy }, a.proxy_host || a.proxy)) : null),
       h('details', {}, h('summary', {}, 'Technische Details'),
         h('dl', { class: 'kv' }, pair('Angemeldet', dt(d.enrolled)), pair('MAC', d.macs?.join(', ')),
@@ -655,9 +656,9 @@ export async function pageAgent(id) {
       cloneNotice(d.clones),
       can('operator') && !a.removed && !a.imported ? h('button', { class: 'btn primary', onclick: () => backupNow({ ...a, vms: d.vms }, plans) }, icon('play'), 'Jetzt sichern') : null,
       can('admin') && images.length ? h('button', { class: 'btn', onclick: () => restoreImageDialog(images[0], a) }, icon('restore'), 'Wiederherstellen') : null,
+      can('admin') && !a.removed && vmware ? h('button', { class: 'btn', onclick: async () => vmwareDialog(await api('GET', '/api/agents'), vmware) }, icon('gear'), 'Verbindung bearbeiten') : null,
       actionMenu(
           can('operator') ? h('button', { onclick: () => groupDialog({ ...a, vms: d.vms }) }, icon('gear'), 'Typ und Gruppe') : null,
-          can('admin') && !a.removed && a.proxy ? h('button', { onclick: async () => vmwareDialog(await api('GET', '/api/agents'), (await api('GET', '/api/vmware')).find((x) => x.id === id)) }, icon('gear'), 'Verbindung bearbeiten') : null,
           can('admin') && !a.removed && !a.imported && !a.proxy ? h('button', { onclick: () => act(() => api('POST', `/api/agents/${id}/update`), 'Update eingeplant') }, icon('refresh'), 'Agent aktualisieren') : null,
           can('admin') && !a.removed && !a.imported && !a.proxy ? h('button', { class: 'danger-t', onclick: () => confirmBox('Agent deinstallieren', `Der Agent wird von ${a.hostname} entfernt. Backups bleiben erhalten.`, 'Deinstallieren', () => api('POST', `/api/agents/${id}/uninstall`), true) }, icon('x'), 'Agent deinstallieren') : null,
           can('admin') ? h('button', { class: 'danger-t', onclick: () => confirmBox('Maschine entfernen', `${a.hostname} wird aus der Verwaltung entfernt. Backups bleiben bis zur Aufbewahrungsgrenze.`, 'Entfernen', async () => { await api('DELETE', '/api/agents/' + id); location.hash = '#/agents'; }, true) }, icon('trash'), 'Aus Verwaltung entfernen') : null)),
@@ -700,15 +701,28 @@ export function vmwareDialog(agents, v = null) {
   const pass = h('input', { type: 'password', autocomplete: 'new-password', placeholder: v ? 'unverändert' : '' });
   const proxy = h('select', {}, proxies.map((a) => h('option', { value: a.id, selected: a.id === v?.proxy }, a.hostname + (a.online ? '' : ' (offline)'))));
   const reset = h('input', { type: 'checkbox' });
+  const enable = h('input', { type: 'checkbox', checked: !!v?.restore_enabled });
+  const syncGrant = () => {
+    enable.disabled = !v?.thumbprint || reset.checked || host.value.trim().toLowerCase() !== v.host.toLowerCase();
+    if (enable.disabled) enable.checked = false;
+  };
+  host.oninput = reset.onchange = syncGrant;
+  syncGrant();
   modal(v ? 'VMware-Host bearbeiten' : 'VMware-Host hinzufügen', h('div', {},
     h('div', { class: 'form-grid' }, field('Name in Bastion', name), field('Adresse (ESXi oder vCenter)', host)),
     h('div', { class: 'form-grid' }, field('Benutzer', user), field('Passwort', pass)),
-    field('Lesender Agent (Proxy)', proxy, 'Benötigt HTTPS-Zugriff auf den Host (Port 443).'),
+    field('Agent (Proxy)', proxy, 'Benötigt HTTPS-Zugriff auf den Host (Port 443).'),
     fold('Zugangsdaten und Zertifikat', h('p', {}, 'Nur der Proxy erhält das verschlüsselt gespeicherte Passwort. Bastion merkt sich das Zertifikat bei der ersten Verbindung.')),
     v ? h('label', { class: 'check' }, reset, ' Neues Zertifikat des Hosts annehmen (nach einer Erneuerung)') : null,
+    v?.thumbprint ? h('div', {},
+      h('label', { class: 'check' }, enable, 'Fingerabdruck geprüft. Isolierte VM-Kopien auf diesem ESXi-Host erlauben.'),
+      h('code', { class: 'cert-pin' }, v.thumbprint),
+      h('p', { class: 'small muted' }, 'Direkte ESXi-Verbindung mit Importrechten erforderlich. Der Proxy braucht qemu-img und freien Arbeitsbereich. Neue VMs bleiben ausgeschaltet und haben keine Netzwerkkarten.'))
+      : h('p', { class: 'small muted' }, 'Nach der ersten Verbindung kannst du hier den Fingerabdruck prüfen und ESXi als Ziel für VM-Kopien freigeben.'),
     h('div', { class: 'callout' }, icon('shield'), h('span', {}, 'Snapshots erfordern eine VMware-Lizenz mit API-Zugriff.'))),
   h('button', { class: 'btn primary', onclick: async () => {
-    const body = { name: name.value, host: host.value, user: user.value, password: pass.value, proxy: proxy.value, reset_thumbprint: reset.checked };
+    const body = { name: name.value, host: host.value, user: user.value, password: pass.value, proxy: proxy.value, reset_thumbprint: reset.checked,
+      restore_enabled: enable.checked, confirm_thumbprint: enable.checked ? v.thumbprint : '' };
     try {
       const r = v ? await api('PUT', '/api/vmware/' + v.id, body) : await api('POST', '/api/vmware', body);
       closeModal();
@@ -978,7 +992,7 @@ function destinationTable(caption, headings, items, model) {
     !items.length && h('p', { class: 'callout warn' }, 'Keine geeigneten Ziele gemeldet.'));
 }
 
-// restoreVMDialog creates a VM from a VM backup on a Hyper-V or Proxmox host.
+// The target determines which choices are available for this backup.
 export async function restoreVMDialog(snap, vmName, image = null, initialMode = 'test') {
   let targets;
   try { targets = await api('GET', '/api/vm-targets'); }
@@ -987,13 +1001,15 @@ export async function restoreVMDialog(snap, vmName, image = null, initialMode = 
     targets = targets.filter((x) => x.online && x.target.image_vm);
     if (!targets.length) return toast('Kein aktiver Hyper-V- oder Proxmox-Host mit Bastion-Agent (Proxmox braucht einen ISO-Speicher).', true);
   }
-  targets = targets.filter(t => ['hyperv', 'proxmox'].includes(t.target.kind));
+  targets = targets.filter(t => ['hyperv', 'proxmox'].includes(t.target.kind) || (!image && t.target.kind === 'vmware' && t.target.target_id));
   let media = !targets.some(t => t.online);
   const opts = h('div', {});
   const common = h('div', {});
   const agentSel = h('select', { name: 'agent_id' },
-    targets.map((t) => h('option', { value: t.agent_id }, `${t.hostname} (${t.target.cluster || (t.target.kind === 'proxmox' ? 'Proxmox' : 'Hyper-V')})${t.online ? '' : ' – offline'}`)));
-  agentSel.value = targets.find(t => t.online)?.agent_id || '';
+    targets.map((t) => h('option', { value: t.agent_id }, `${t.hostname} (${t.target.cluster || sources[t.target.kind]})${t.online ? '' : ' – offline'}`)));
+  agentSel.value = (targets.find(t => t.online && t.hostname === snap.hostname)
+    || targets.find(t => t.online && t.target.kind !== 'vmware')
+    || targets.find(t => t.online))?.agent_id || '';
   const destination = destinationTable('Zielhost', ['Host', 'Plattform', 'Verfügbarkeit'], targets.map(t => ({
     value: t.agent_id, label: t.hostname, disabled: !t.online, cells: [t.hostname, sources[t.target.kind], t.online ? 'Online' : 'Offline'],
   })), agentSel);
@@ -1002,7 +1018,7 @@ export async function restoreVMDialog(snap, vmName, image = null, initialMode = 
     onclick: () => { if (media !== isMedia) { media = isMedia; render(); } },
   }, icon(ic), h('b', {}, label), h('span', { class: 'small muted' }, hint));
   const choices = h('div', { class: 'choices', role: 'group', 'aria-label': 'Wiederherstellungsart' },
-    choice(false, 'vm', 'Virtuelle Maschine', targets.length ? 'Hyper-V oder Proxmox' : 'Kein Zielhost eingerichtet'),
+    choice(false, 'vm', 'Virtuelle Maschine', targets.length ? 'Auf einem verbundenen Host' : 'Kein Zielhost eingerichtet'),
     choice(true, 'life', 'Über Rettungsmedium', 'USB, ISO oder Netzwerk (PXE)'));
   const none = () => h('option', { value: '' }, 'nicht verbunden');
   const managed = image && !image.snapshot.imported;
@@ -1025,14 +1041,24 @@ export async function restoreVMDialog(snap, vmName, image = null, initialMode = 
   function syncMode() {
     modeBox.hidden = media;
     if (media) return;
+    const esxi = targets.find(t => t.agent_id === agentSel.value)?.target.kind === 'vmware';
+    if (esxi && intent.value === 'replace') intent.value = 'new';
     const mode = intent.value;
     for (const button of modes.children) {
+      if (button.dataset.mode === 'replace') {
+        button.disabled = esxi || !!image?.snapshot.imported;
+        button.title = esxi ? 'ESXi erlaubt nur isolierte Kopien' : image?.snapshot.imported ? 'Import ohne übertragbare Agent-ID' : '';
+      }
       const active = button.dataset.mode === mode;
       button.classList.toggle('active', active);
       button.setAttribute('aria-pressed', String(active));
     }
     const isolated = mode === 'test' || (mode === 'new' && !managed);
     const network = form.elements.network;
+    vmOnly.classList.toggle('hidden', esxi);
+    const start = form.elements.start;
+    start.disabled = esxi;
+    if (esxi) start.checked = false;
     if (isolated) network.value = '';
     network.disabled = isolated;
     const mac = form.elements.keep_mac;
@@ -1041,7 +1067,8 @@ export async function restoreVMDialog(snap, vmName, image = null, initialMode = 
       if (mac.disabled) mac.checked = false;
       mac.closest('label').classList.toggle('hidden', mac.disabled);
     }
-    modeHint.textContent = mode === 'test' ? 'Die Test-VM bleibt nach dem Anlegen vom Netzwerk getrennt.'
+    modeHint.textContent = esxi ? 'ESXi legt eine ausgeschaltete Kopie ohne Netzwerkkarten an. Das Original bleibt erhalten.'
+      : mode === 'test' ? 'Die Test-VM bleibt nach dem Anlegen vom Netzwerk getrennt.'
       : mode === 'replace' ? (managed ? 'Original ausschalten. Letzter Agent-Kontakt vor mindestens 10 Minuten.' : 'Original vor dem Start abschalten. Die Gastkonfiguration bleibt erhalten.')
       : managed ? 'Vor dem Verbinden Computername und IP im Gast prüfen.' : 'Vor dem Verbinden Namen und IP anpassen und den Gast-Agent neu anmelden.';
   }
@@ -1068,13 +1095,15 @@ export async function restoreVMDialog(snap, vmName, image = null, initialMode = 
       field('Virtuelle CPUs', h('input', { name: 'cpus', type: 'number', min: 1, max: 64, value: 4 })),
       field('Arbeitsspeicher (MiB)', h('input', { name: 'memory_mib', type: 'number', min: 2048, max: 1048576, value: 8192 })));
     const imageWarn = () => h('div', { class: 'callout warn' }, 'Bei BitLocker den Wiederherstellungsschlüssel bereithalten.');
-    if (t.kind === 'proxmox') {
+    if (t.kind === 'proxmox' || t.kind === 'vmware') {
+      const esxi = t.kind === 'vmware';
       const bridges = () => (t.bridges || []).map((b) => h('option', { value: b }, b));
       const stores = t.storages || [];
       const storage = h('select', { name: 'storage' }, stores.map(st => h('option', { value: st.name }, st.name)));
       storage.value = stores.find(st => !snap.size || st.free == null || st.free >= snap.size)?.name || '';
       opts.replaceChildren(h('div', {},
-        destinationTable('Speicher für die Platten', ['Speicher', 'Typ', 'Frei', 'Nach Kopie¹'], stores.map(st => ({
+        esxi && h('input', { type: 'hidden', name: 'target_id', value: t.target_id }),
+        destinationTable(esxi ? 'ESXi-Datastore' : 'Speicher für die Platten', ['Speicher', 'Typ', 'Frei', 'Nach Kopie¹'], stores.map(st => ({
           value: st.name, label: st.name, disabled: !!snap.size && st.free != null && st.free < snap.size,
           cells: [st.name, st.type, st.free == null ? 'Unbekannt' : bytes(st.free), capacity(st.free)],
         })), storage),
@@ -1082,11 +1111,14 @@ export async function restoreVMDialog(snap, vmName, image = null, initialMode = 
         image && hardware(),
         image && field('Temporäres Wiederherstellungsnetz', h('select', { name: 'recovery_switch' },
           h('option', { value: '' }, 'Bridge wählen …'), bridges()), 'Nur für das Rettungssystem · DHCP und Bastion-Zugriff erforderlich.'),
-        field(image ? 'Netzwerk nach Wiederherstellung' : 'Netzwerk', h('select', { name: 'network' }, none(), bridges())),
+        esxi ? h('input', { type: 'hidden', name: 'network', value: '' })
+          : field(image ? 'Netzwerk nach Wiederherstellung' : 'Netzwerk', h('select', { name: 'network' }, none(), bridges())),
         h('div', { class: 'grid two' },
-          field('VM-ID', h('input', { name: 'vmid', type: 'number', min: 100, max: 999999999, placeholder: 'nächste freie' })),
+          esxi ? h('div', { class: 'field' }, h('span', {}, 'Arbeitsbereich auf dem Proxy'),
+            h('b', {}, bytes(t.staging_free) + ' frei'), h('small', {}, 'Der Proxy prüft den Platz für die VMDKs und die größte Rohplatte vor dem Import.'))
+            : field('VM-ID', h('input', { name: 'vmid', type: 'number', min: 100, max: 999999999, placeholder: 'nächste freie' })),
           !image && field('Gastsystem', h('select', { name: 'os_type' }, h('option', { value: '' }, 'automatisch'), h('option', { value: 'windows' }, 'Windows'), h('option', { value: 'linux' }, 'Linux')),
-            'Bei abweichender Hardware die Treiber für Datenträger und Netzwerk vor dem ersten Start prüfen.')),
+            esxi ? 'Vor dem Start LSI-Logic-SCSI-Treiber prüfen. TPM und Secure Boot werden nicht übernommen. BitLocker-Schlüssel bereithalten.' : 'Bei abweichender Hardware die Treiber für Datenträger und Netzwerk vor dem ersten Start prüfen.')),
         image && h('p', { class: 'small muted' }, 'Windows bekommt SATA-Platten und eine e1000-Netzwerkkarte, Linux VirtIO.'),
         image && imageWarn()));
     } else {
@@ -1138,6 +1170,9 @@ export async function restoreVMDialog(snap, vmName, image = null, initialMode = 
     if (image && !f.recovery_switch) return toast('Temporäres Wiederherstellungsnetz auswählen', true);
     if (!media && !form.reportValidity()) return;
     if (!media && !f.name.trim()) return toast('Bitte einen Namen angeben', true);
+    if (!media && f.target_id && (!/^[a-z0-9](?:[a-z0-9_. -]{0,78}[a-z0-9_-])?$/i.test(f.name.trim()) || f.name.includes('..'))) {
+      return toast('ESXi-Name ungültig. Mit Buchstabe oder Ziffer beginnen, maximal 80 Zeichen aus A–Z, a–z, 0–9, Punkt, Leerzeichen, _ und -.', true);
+    }
     return {
       rows: [
         !media && ['Modus', modeNames[f.restore_mode]],
@@ -1149,8 +1184,11 @@ export async function restoreVMDialog(snap, vmName, image = null, initialMode = 
         image && ['Wiederherstellungsnetz', f.recovery_switch],
         !media && ['Neue VM', f.name], f.storage && ['Speicher', f.storage],
         f.path && ['Ordner', f.path], f.vmid && ['VM-ID', f.vmid],
-        !media && ['Netzwerk', f.network || 'Nicht verbunden'],
-        !media && ['MAC-Adressen', f.keep_mac ? 'Übernehmen' : 'Neu vergeben'],
+        !media && ['Netzwerk', f.target_id ? 'Keine Netzwerkkarten' : f.network || 'Nicht verbunden'],
+        !media && f.target_id && ['Controller', 'LSI Logic SCSI'],
+        !media && f.target_id && ['TPM und Secure Boot', 'Werden nicht übernommen'],
+        !media && f.target_id && ['Gastsystem', { windows: 'Windows', linux: 'Linux' }[f.os_type] || 'Automatisch'],
+        !media && !f.target_id && ['MAC-Adressen', f.keep_mac ? 'Übernehmen' : 'Neu vergeben'],
         !media && ['Nach dem Anlegen starten', f.start ? 'Ja' : 'Nein'],
       ],
       label: media ? 'Code erzeugen' : 'VM anlegen',
@@ -1174,7 +1212,7 @@ export async function restoreVMDialog(snap, vmName, image = null, initialMode = 
     }
     const current = (await api('GET', '/api/vm-targets')).find(t => t.online && t.agent_id === f.agent_id);
     const previous = targets.find(t => t.agent_id === f.agent_id);
-    if (!current || current.target.kind !== previous?.target.kind) throw Error('Zielhost nicht mehr verfügbar. Erneut prüfen.');
+    if (!current || current.target.kind !== previous?.target.kind || current.target.target_id !== previous?.target.target_id) throw Error('Zielhost nicht mehr verfügbar. Erneut prüfen.');
     const medium = f.csv ? current.target.csvs?.find(c => c.id === f.csv) : current.target.storages?.find(st => st.name === f.storage);
     if ((f.csv || f.storage) && (!medium || (snap.size && medium.free != null && medium.free < snap.size))) {
       throw Error('Speicher nicht mehr verfügbar oder zu klein. Erneut prüfen.');

@@ -45,7 +45,7 @@ export async function pagePlatforms() {
         return stores.length ? h('div', {}, stores.map(s => h('div', {}, s.path || s.name, ' · ', s.free == null ? 'unbekannt' : bytes(s.free)))) : 'Keine Angabe';
       }],
     ], targets, { stack: true, empty: 'Noch kein Zielhost gemeldet.' }),
-    h('p', { class: 'muted' }, 'ESXi stellt Sicherungen über den Proxy bereit. Für die Wiederherstellung als neue VM stehen Hyper-V und Proxmox VE zur Verfügung.')));
+    h('p', { class: 'muted' }, 'Für ESXi unter „Verbindung bearbeiten“ den Fingerabdruck prüfen und VM-Kopien erlauben. Der Proxy meldet das Ziel, sobald qemu-img und ein geeigneter Datastore verfügbar sind.')));
 }
 
 function backupSelection(guests, stores, onAccepted) {

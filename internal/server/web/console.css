@@ -224,7 +224,8 @@ main:has(> .vm-work) { padding: 0; max-width: none }
 .destination-table input[type=radio] { cursor:pointer; display:block; margin:0; width:16px; height:16px }
 .destination-table tbody tr { cursor:pointer }
 .destination-table tr:has(:checked) td { background:var(--selected) }
-.destination-table tr:has(:disabled) { color:var(--muted); cursor:default; text-decoration:line-through }
+.destination-table tr:has(:disabled) { color:var(--muted); cursor:default }
+.destination-table tr:has(:disabled) td:last-child { font-weight:600 }
 @media(max-width:640px) {
   .destination-table :is(td,th) { padding:6px; font-size:12px }
   .protection-summary { padding:12px }

@@ -118,6 +118,7 @@ const JobVMwareAttach = "vmware_attach"
 const JobVMwareDetach = "vmware_detach"
 
 type VMwareAttachParams struct {
+	RestoreID  string `json:"restore_id,omitempty"`
 	AgentID    string `json:"agent_id"`
 	Secret     string `json:"secret,omitempty"`
 	Name       string `json:"name,omitempty"`
@@ -333,7 +334,7 @@ type RestoreSource struct {
 
 type RestoreHost struct {
 	Name        string    `json:"name"`
-	Kind        string    `json:"kind"` // Hyper-V | Proxmox VE
+	Kind        string    `json:"kind"` // Hyper-V | Proxmox VE | VMware ESXi
 	Software    string    `json:"software,omitempty"`
 	Environment string    `json:"environment,omitempty"`
 	Hardware    *Hardware `json:"hardware,omitempty"`

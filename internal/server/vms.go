@@ -268,10 +268,9 @@ type vmTargetRow struct {
 	Target   hyperv.TargetInfo `json:"target"`
 }
 
-// vmTargets lists the agents that can create VMs (Hyper-V and Proxmox
-// hosts), as they reported it last.
+// vmTargets lists agents and authorized proxies that can create VMs.
 func (s *Server) vmTargets() []vmTargetRow {
-	rows, err := s.db.Query(`SELECT id,hostname,last_seen,vm_target FROM agents WHERE removed=0 AND vm_target<>'' ORDER BY hostname`)
+	rows, err := s.db.Query(`SELECT id,hostname,last_seen,vm_target,proxy,remote FROM agents WHERE removed=0 AND vm_target<>'' ORDER BY hostname`)
 	if err != nil {
 		return nil
 	}
@@ -280,10 +279,18 @@ func (s *Server) vmTargets() []vmTargetRow {
 	for rows.Next() {
 		var r vmTargetRow
 		var seen int64
-		var js string
-		rows.Scan(&r.AgentID, &r.Hostname, &seen, &js)
+		var js, proxy, remote string
+		if rows.Scan(&r.AgentID, &r.Hostname, &seen, &js, &proxy, &remote) != nil {
+			continue
+		}
 		if json.Unmarshal([]byte(js), &r.Target) != nil || r.Target.Kind == "" {
 			continue
+		}
+		if proxy != "" || r.Target.Kind == "vmware" {
+			var rm vmwareRemote
+			if proxy == "" || r.Target.Kind != "vmware" || json.Unmarshal([]byte(remote), &rm) != nil || rm.RestoreID == "" || rm.RestoreID != r.Target.TargetID {
+				continue
+			}
 		}
 		r.Online = now()-seen < 120
 		out = append(out, r)
@@ -379,7 +386,10 @@ func (s *Server) checkVMRestore(req *vmRestoreReq, image bool) (*vmTargetRow, er
 		}
 	}
 	if t == nil {
-		return nil, fmt.Errorf("Zielrechner ist kein Hyper-V- oder Proxmox-Host mit Bastion-Agent")
+		return nil, fmt.Errorf("Zielhost nicht verfügbar oder nicht für die Wiederherstellung freigegeben")
+	}
+	if req.TargetID != "" && t.Target.Kind != "vmware" {
+		return nil, fmt.Errorf("Zielplattform geändert. Bitte neu auswählen")
 	}
 	req.Network = strings.TrimSpace(req.Network)
 	contains := func(list []string, v string) bool {
@@ -440,6 +450,21 @@ func (s *Server) checkVMRestore(req *vmRestoreReq, image bool) (*vmTargetRow, er
 			req.OSType = ""
 		}
 		req.Path = ""
+	case "vmware":
+		if image || !t.Online || req.Volume == "" || (req.RestoreMode != "test" && req.RestoreMode != "new") {
+			return nil, fmt.Errorf("ESXi unterstützt nur VM-Kopien auf einem erreichbaren Zielhost")
+		}
+		if err := hyperv.ValidateESXiCopy(req.RestoreOptions, t.Target.TargetID); err != nil {
+			return nil, err
+		}
+		for _, st := range t.Target.Storages {
+			if req.Storage == st.Name && st.Free > 0 {
+				return t, nil
+			}
+		}
+		return nil, fmt.Errorf("ESXi-Datastore nicht verfügbar oder voll")
+	default:
+		return nil, fmt.Errorf("Unbekannte Zielplattform")
 	}
 	return t, nil
 }

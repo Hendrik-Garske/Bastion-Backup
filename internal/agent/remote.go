@@ -21,10 +21,11 @@ import (
 // agent ran on the host, so it shows up as a machine of its own with its
 // VMs, plans and backups.
 type Remote struct {
-	AgentID string      `json:"agent_id"`
-	Secret  string      `json:"secret"`
-	Name    string      `json:"name"`
-	VMware  vmware.Conn `json:"vmware"`
+	RestoreID string      `json:"restore_id,omitempty"`
+	AgentID   string      `json:"agent_id"`
+	Secret    string      `json:"secret"`
+	Name      string      `json:"name"`
+	VMware    vmware.Conn `json:"vmware"`
 }
 
 // RemoteHost is what a proxy needs from a VMware host.
@@ -71,6 +72,9 @@ func (a *Agent) runRemote(r Remote) {
 	rs.running[r.AgentID] = cancel
 	cfg := &Config{Server: a.cfg.Server, Fingerprint: a.cfg.Fingerprint, AgentID: r.AgentID, Secret: r.Secret,
 		VMHost: NewRemoteHost(r.VMware)}
+	if h, ok := cfg.VMHost.(*vmware.Host); ok && r.RestoreID != "" && r.VMware.Thumbprint != "" {
+		cfg.VMTarget = &vmware.Target{Host: h, ID: r.RestoreID, StagingDir: StateDir()}
+	}
 	sub := New(cfg, log.New(a.log.Writer(), "["+r.Name+"] ", a.log.Flags()))
 	sub.remote = &r
 	sub.proxy = a
@@ -115,7 +119,10 @@ func (a *Agent) attachVMware(ctx context.Context, rep *reporter, p proto.VMwareA
 	if p.AgentID == "" || p.Secret == "" {
 		return proto.JobResult{Message: "Auftrag unvollständig (Kennung fehlt)"}
 	}
-	r := Remote{AgentID: p.AgentID, Secret: p.Secret, Name: p.Name,
+	if p.RestoreID != "" && p.Thumbprint == "" {
+		return proto.JobResult{Message: "Vor der ESXi-Freigabe das Hostzertifikat bestätigen"}
+	}
+	r := Remote{RestoreID: p.RestoreID, AgentID: p.AgentID, Secret: p.Secret, Name: p.Name,
 		VMware: vmware.Conn{Host: p.Host, User: p.User, Password: p.Password, Thumbprint: p.Thumbprint}}
 	h := NewRemoteHost(r.VMware)
 	rep.Log("Verbinde mit %s als %s", p.Host, p.User)
@@ -172,7 +179,7 @@ func (a *Agent) remoteInfo() proto.AgentInfo {
 	return proto.AgentInfo{Hostname: r.Name, OS: "vmware", OSVersion: a.about, Version: proto.Version, IPs: []string{host}, RunningJob: a.job}
 }
 
-// remoteJob runs a job of a remote: only VM backups make sense there.
+// remoteJob restricts a remote to backups and explicitly authorized copies.
 func (a *Agent) remoteJob(ctx context.Context, rep *reporter, job proto.Job) proto.JobResult {
 	switch job.Type {
 	case proto.JobBackup:
@@ -182,6 +189,15 @@ func (a *Agent) remoteJob(ctx context.Context, rep *reporter, job proto.Job) pro
 			return proto.JobResult{Message: "von einem VMware-Host lassen sich nur VMs sichern (Backup-Art „VMs“)"}
 		}
 		return a.backupVMs(ctx, rep, p)
+	case proto.JobRestoreVM:
+		var p proto.RestoreVMParams
+		if json.Unmarshal(job.Params, &p) != nil || a.remote.RestoreID == "" || p.Volume == "" || p.GuestID != "" || (p.RestoreMode != "test" && p.RestoreMode != "new") {
+			return proto.JobResult{Message: "Für diesen ESXi-Host ist keine isolierte VM-Kopie freigegeben"}
+		}
+		if err := hyperv.ValidateESXiCopy(p.RestoreOptions, a.remote.RestoreID); err != nil {
+			return proto.JobResult{Message: err.Error()}
+		}
+		return a.restoreVM(ctx, rep, p)
 	case proto.JobUninstall:
 		a.proxy.stopRemote(a.remote.AgentID)
 		if err := a.proxy.saveRemote(*a.remote, true); err != nil {

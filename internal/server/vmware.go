@@ -22,6 +22,7 @@ import (
 
 // vmwareRemote is stored as JSON in agents.remote.
 type vmwareRemote struct {
+	RestoreID  string `json:"restore_id,omitempty"`
 	Host       string `json:"host"`
 	User       string `json:"user"`
 	Thumbprint string `json:"thumbprint,omitempty"`
@@ -30,21 +31,22 @@ type vmwareRemote struct {
 }
 
 type vmwareHostRow struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Host          string `json:"host"`
-	User          string `json:"user"`
-	About         string `json:"about,omitempty"`
-	Thumbprint    string `json:"thumbprint,omitempty"`
-	Online        bool   `json:"online"`
-	Proxy         string `json:"proxy"`
-	ProxyHost     string `json:"proxy_host"`
-	ProxyOnline   bool   `json:"proxy_online"`
-	AttachJob     int64  `json:"attach_job,omitempty"`
-	AttachStatus  string `json:"attach_status,omitempty"`
-	AttachMessage string `json:"attach_message,omitempty"`
-	VMs           int    `json:"vms"`
-	Snapshots     int    `json:"snapshots"`
+	RestoreEnabled bool   `json:"restore_enabled,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Host           string `json:"host"`
+	User           string `json:"user"`
+	About          string `json:"about,omitempty"`
+	Thumbprint     string `json:"thumbprint,omitempty"`
+	Online         bool   `json:"online"`
+	Proxy          string `json:"proxy"`
+	ProxyHost      string `json:"proxy_host"`
+	ProxyOnline    bool   `json:"proxy_online"`
+	AttachJob      int64  `json:"attach_job,omitempty"`
+	AttachStatus   string `json:"attach_status,omitempty"`
+	AttachMessage  string `json:"attach_message,omitempty"`
+	VMs            int    `json:"vms"`
+	Snapshots      int    `json:"snapshots"`
 }
 
 func (s *Server) handleVMwareHosts(w http.ResponseWriter, r *http.Request, u *user) {
@@ -64,6 +66,7 @@ func (s *Server) handleVMwareHosts(w http.ResponseWriter, r *http.Request, u *us
 		var rm vmwareRemote
 		json.Unmarshal([]byte(remote), &rm)
 		h.Host, h.User, h.About, h.Thumbprint, h.AttachJob = rm.Host, rm.User, rm.About, rm.Thumbprint, rm.AttachJob
+		h.RestoreEnabled = rm.RestoreID != ""
 		h.Online = now()-seen < 120
 		h.ProxyOnline = now()-proxySeen < 120
 		out = append(out, h)
@@ -78,11 +81,13 @@ func (s *Server) handleVMwareHosts(w http.ResponseWriter, r *http.Request, u *us
 }
 
 type vmwareHostReq struct {
-	Name     string `json:"name"`
-	Host     string `json:"host"`
-	User     string `json:"user"`
-	Password string `json:"password"`
-	Proxy    string `json:"proxy"`
+	RestoreEnabled    bool   `json:"restore_enabled,omitempty"`
+	ConfirmThumbprint string `json:"confirm_thumbprint,omitempty"`
+	Name              string `json:"name"`
+	Host              string `json:"host"`
+	User              string `json:"user"`
+	Password          string `json:"password"`
+	Proxy             string `json:"proxy"`
 	// ResetThumbprint accepts the certificate the host shows now (after it
 	// was renewed).
 	ResetThumbprint bool `json:"reset_thumbprint"`
@@ -92,6 +97,9 @@ func (s *Server) validateVMwareHost(req *vmwareHostReq, id string) error {
 	req.Name, req.Host, req.User = strings.TrimSpace(req.Name), strings.TrimSpace(req.Host), strings.TrimSpace(req.User)
 	if req.Host == "" || strings.ContainsAny(req.Host, " \t\\") {
 		return errors.New("Adresse des Hosts fehlt oder ist ungültig")
+	}
+	if id == "" && req.RestoreEnabled {
+		return errors.New("Host zuerst anbinden und SHA-256-Fingerabdruck prüfen")
 	}
 	if req.Name == "" {
 		req.Name = req.Host
@@ -169,10 +177,28 @@ func (s *Server) handleVMwareUpdate(w http.ResponseWriter, r *http.Request, u *u
 	if !strings.EqualFold(rm.Host, req.Host) || req.ResetThumbprint {
 		rm.Thumbprint = ""
 	}
+	rm.RestoreID = ""
+	if req.RestoreEnabled {
+		pin, err := hex.DecodeString(rm.Thumbprint)
+		if err != nil || len(pin) != 32 || req.ConfirmThumbprint != rm.Thumbprint || strings.HasPrefix(strings.ToLower(req.Host), "http://") || strings.Contains(req.Host, "@") {
+			httpErr(w, 400, "ESXi-Ziel benötigt HTTPS und die Bestätigung des aktuellen SHA-256-Fingerabdrucks")
+			return
+		}
+		rm.RestoreID = hex.EncodeToString(random(16))
+	}
 	rm.Host, rm.User = req.Host, req.User
-	s.db.Exec(`UPDATE agents SET hostname=?,proxy=?,remote=? WHERE id=?`, req.Name, req.Proxy, jsonStr(rm), id)
+	var password any
 	if req.Password != "" {
-		s.db.Exec(`UPDATE agents SET remote_secret=? WHERE id=?`, s.seal(req.Password), id)
+		password = s.seal(req.Password)
+	}
+	updated, err := s.db.Exec(`UPDATE agents SET hostname=?,proxy=?,remote=?,vm_target='',remote_secret=COALESCE(?,remote_secret) WHERE id=? AND remote=? AND removed=0`, req.Name, req.Proxy, jsonStr(rm), password, id, remote)
+	if err != nil {
+		httpErr(w, 500, "%v", err)
+		return
+	}
+	if n, _ := updated.RowsAffected(); n != 1 {
+		httpErr(w, 409, "Verbindung wurde geändert. Bitte neu laden.")
+		return
 	}
 	if oldProxy != req.Proxy {
 		s.enqueue(oldProxy, 0, proto.JobVMwareDetach, proto.VMwareAttachParams{AgentID: id}, u.Name)
@@ -182,7 +208,7 @@ func (s *Server) handleVMwareUpdate(w http.ResponseWriter, r *http.Request, u *u
 		httpErr(w, 500, "%v", err)
 		return
 	}
-	s.audit(u.Name, "vmware", fmt.Sprintf("VMware-Host %s (%s) geändert, Proxy %s", req.Name, req.Host, req.Proxy))
+	s.audit(u.Name, "vmware", fmt.Sprintf("VMware-Host %s (%s) geändert, Proxy %s, ESXi-Import freigegeben: %t", req.Name, req.Host, req.Proxy, req.RestoreEnabled))
 	writeJSON(w, map[string]any{"ok": true, "job_id": job})
 }
 
@@ -217,6 +243,7 @@ func (s *Server) vmwareAttachSecrets(proxy, params string) (string, error) {
 	json.Unmarshal([]byte(remote), &rm)
 	secret := randToken(32)
 	s.db.Exec(`UPDATE agents SET secret_hash=? WHERE id=?`, sha(secret), p.AgentID)
+	p.RestoreID = rm.RestoreID
 	p.Secret, p.Name, p.Host, p.User, p.Password, p.Thumbprint = secret, name, rm.Host, rm.User, pw, rm.Thumbprint
 	return jsonStr(p), nil
 }
@@ -230,8 +257,8 @@ func (s *Server) vmwareAttached(jobID int64, res *proto.JobResult) {
 	var p proto.VMwareAttachParams
 	json.Unmarshal([]byte(params), &p)
 	if res.Success {
-		s.db.Exec(`UPDATE agents SET remote=json_set(remote,'$.about',?,'$.thumbprint',CASE WHEN COALESCE(json_extract(remote,'$.thumbprint'),'')='' THEN ? ELSE json_extract(remote,'$.thumbprint') END) WHERE id=?`,
-			res.VMware.About, res.VMware.Thumbprint, p.AgentID)
+		s.db.Exec(`UPDATE agents SET remote=json_set(remote,'$.about',?,'$.thumbprint',CASE WHEN COALESCE(json_extract(remote,'$.thumbprint'),'')='' THEN ? ELSE json_extract(remote,'$.thumbprint') END) WHERE id=? AND json_extract(remote,'$.attach_job')=?`,
+			res.VMware.About, res.VMware.Thumbprint, p.AgentID, jobID)
 	}
 	s.publish("enrolled", nil)
 }
