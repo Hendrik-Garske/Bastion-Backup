@@ -176,7 +176,13 @@ jobs:
           (cd out && sha256sum -c SHA256SUMS.txt)
           # Auf GitHub von Hand angelegtes Release: Text behalten, Dateien ergänzen.
           # Vorhandene Dateien ersetzt der Befehl nicht, er bricht dann ab.
-          if gh release view "v$V" >/dev/null 2>&1; then
+          if n=$(gh release view "v$V" --json assets -q '.assets | length' 2>/dev/null); then
+            # Ein veröffentlichter Entwurf legt den Tag an und startet die CI noch
+            # einmal. Seine Pakete hat er schon.
+            if [ "$GITHUB_REF_TYPE" = tag ] && [ "$n" -gt 0 ]; then
+              echo "::notice::v$V hat schon Pakete"
+              exit
+            fi
             gh release upload "v$V" out/*
             exit
           fi
