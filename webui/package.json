@@ -10,12 +10,12 @@
     "build:server": "tsc --noEmit && VITE_DATA_MODE=server vite build --outDir dist-server",
     "preview": "vite preview",
     "test": "node --test --test-concurrency=2 tests/ui.mjs tests/server.mjs",
-    "pretest": "npm run build & demo=$!; npm run build:server && wait $demo"
+    "pretest": "npm run build && npm run build:server"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.0",
     "echarts": "^6.0.0",
-    "lucide-react": "^0.562.0",
+    "lucide-react": "^1.94.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
@@ -24,7 +24,7 @@
     "@types/react-dom": "^19.2.0",
     "playwright-core": "^1.57.0",
     "prettier": "^3.7.0",
-    "typescript": "~5.9.3",
-    "vite": "^7.3.0"
+    "typescript": "~7.1.2",
+    "vite": "^8.4.4"
   }
 }
