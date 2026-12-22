@@ -279,6 +279,48 @@ function General({ system }: { system: () => void }) {
           />
         </Block>
       )}
+      {can("admin") && (
+        <Block title="Ausnahmen und Fristen">
+          <Settings
+            fields={[
+              {
+                key: "job_stall_minutes",
+                label: "Abbruch, wenn ein System nichts mehr meldet (Minuten)",
+                hint: "0 = nie",
+                type: "number",
+                fallback: "30",
+              },
+              {
+                key: "skip_offline_days",
+                label: "Systeme überspringen, die offline sind seit (Tage)",
+                hint: "Gilt für Aufträge mit Gruppen oder allen Systemen. 0 = nie",
+                type: "number",
+                fallback: "30",
+              },
+              {
+                key: "keep_jobs_days",
+                label: "Beendete Vorgänge aufbewahren (Tage)",
+                hint: "0 = immer",
+                type: "number",
+                fallback: "180",
+              },
+              {
+                key: "rollout_retry_minutes",
+                label: "Agent-Verteilung wiederholen alle (Minuten)",
+                type: "number",
+                fallback: "15",
+              },
+              {
+                key: "rollout_retry_hours",
+                label: "Agent-Verteilung wiederholen bis zu (Stunden)",
+                hint: "0 = nicht wiederholen",
+                type: "number",
+                fallback: "24",
+              },
+            ]}
+          />
+        </Block>
+      )}
       <Block title="Darstellung">
         <div className="actions left">
           <button onClick={system}>
@@ -941,6 +983,7 @@ function Mail() {
           }
         />
       </Block>
+      <Monitoring />
       <Block title="Webhooks">
         {server ? (
           <Missing>Meldungen an Teams, Slack und andere Dienste.</Missing>
@@ -957,6 +1000,82 @@ function Mail() {
         )}
       </Block>
     </div>
+  );
+}
+function Monitoring() {
+  const { d, act, open, notify } = useApp();
+  const token = d.settings?.monitor_token;
+  const renew = () =>
+    act.settings({
+      monitor_token: Array.from(
+        crypto.getRandomValues(new Uint8Array(16)),
+        (b) => b.toString(16).padStart(2, "0"),
+      ).join(""),
+    });
+  const ask = (label: string, text: string, run: () => Promise<string>) =>
+    open({ name: "confirm", title: label, text, label, run });
+  return (
+    <Block title="Überwachung von außen">
+      <p>
+        Checkmk, Nagios und andere Dienste fragen den Stand mit einem eigenen
+        Token ab. Es erlaubt nur diese Abfrage.
+      </p>
+      {token && (
+        <Facts
+          rows={[
+            ["Adresse", location.origin + "/api/monitor"],
+            [
+              "Kopfzeile",
+              <code className="wrap">
+                Authorization: Bearer monitor:{token}
+              </code>,
+            ],
+          ]}
+        />
+      )}
+      <div className="actions left">
+        {!token ? (
+          <Work label="Einschalten" run={renew} disabled={!d.settings} />
+        ) : (
+          <>
+            <button
+              onClick={() =>
+                navigator.clipboard
+                  .writeText("Authorization: Bearer monitor:" + token)
+                  .then(
+                    () => notify("Kopfzeile kopiert"),
+                    () => notify("Kopieren nicht möglich. Bitte markieren."),
+                  )
+              }
+            >
+              Kopfzeile kopieren
+            </button>
+            <button
+              onClick={() =>
+                ask(
+                  "Neues Token",
+                  "Das bisherige Token gilt danach nicht mehr. Die Überwachung braucht das neue.",
+                  renew,
+                )
+              }
+            >
+              Neues Token
+            </button>
+            <button
+              onClick={() =>
+                ask(
+                  "Abschalten",
+                  "Die Überwachung erhält danach keine Antwort mehr.",
+                  () => act.settings({ monitor_token: "" }),
+                )
+              }
+            >
+              Abschalten
+            </button>
+          </>
+        )}
+      </div>
+    </Block>
   );
 }
 function Network() {
@@ -1148,6 +1267,12 @@ function Maintenance() {
               type: "check",
               fallback: "0",
             },
+            {
+              key: "auto_rescue_build",
+              label: "Windows-Rettungssystem nach Server-Update neu bauen",
+              type: "check",
+              fallback: "1",
+            },
           ]}
           extra={
             <button
@@ -1220,6 +1345,12 @@ function Maintenance() {
               label: "Jede Sicherung prüfen alle (Tage)",
               type: "number",
               fallback: "7",
+            },
+            {
+              key: "scrub_time",
+              label: "Gesamten Speicher täglich prüfen um",
+              type: "time",
+              hint: "Leer = aus. Liest alle Daten und dauert entsprechend.",
             },
           ]}
           extra={

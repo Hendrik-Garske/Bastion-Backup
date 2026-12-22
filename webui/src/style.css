@@ -1632,6 +1632,10 @@ legend {
 .folders button:hover {
   background: var(--hover);
 }
+.paths {
+  display: grid;
+  gap: 10px;
+}
 .chips {
   display: flex;
   flex-wrap: wrap;

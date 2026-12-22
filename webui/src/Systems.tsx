@@ -5,6 +5,7 @@ import {
   CirclePlay,
   History,
   Pencil,
+  Plug,
   RefreshCw,
   Trash2,
 } from "lucide-react";
@@ -75,6 +76,12 @@ export function systemActions(
       off: server && !!a.parentId && "VMs werden auf dem Host verwaltet",
       run: () => open({ name: "edit", agent: a }),
     },
+    admin &&
+      !!a.proxy && {
+        name: "Verbindung ändern",
+        icon: Plug,
+        run: () => open({ name: "connection", agent: a }),
+      },
     admin && {
       name: "Agent aktualisieren",
       icon: RefreshCw,

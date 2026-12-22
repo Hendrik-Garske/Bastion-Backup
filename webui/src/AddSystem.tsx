@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, Copy, Network } from "lucide-react";
 import { server } from "./api";
 import { useApp, useRun } from "./app";
-import type { Agent } from "./model";
-import { Field, Modal, Note } from "./ui";
+import type { Agent, VmwareHost } from "./model";
+import { Check, Field, Form, Modal, Note } from "./ui";
 
 const choices = [
   { name: "Windows", icon: "windows11", hint: "PowerShell", os: "Windows" },
@@ -186,26 +186,15 @@ function Install({ index, back }: { index: number; back: () => void }) {
   );
 }
 function Vmware({ back }: { back: () => void }) {
-  const { d, act, go } = useApp();
+  const { act, go } = useApp();
   const { busy, error, run } = useRun();
-  const proxies = d.agents.filter(
-    (a) => !a.parentId && !a.proxy && !/vmware/i.test(a.os),
-  );
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
-        const read = (k: string) => String(f.get(k) ?? "");
         void run(
-          () =>
-            act.vmware({
-              name: read("name").trim(),
-              host: read("host").trim(),
-              user: read("user").trim(),
-              password: read("password"),
-              proxy: read("proxy"),
-            }),
+          () => act.vmware(connection((k) => String(f.get(k) ?? ""))),
           () => go("Systeme"),
         );
       }}
@@ -214,6 +203,31 @@ function Vmware({ back }: { back: () => void }) {
         VMware wird ohne Agent angebunden. Ein vorhandenes System liest die VMs
         über das Netzwerk.
       </p>
+      <VmwareFields />
+      {error && <Note tone="bad">{error}</Note>}
+      <div className="tools">
+        <Back run={back} />
+        <button className="primary" disabled={busy}>
+          Verbinden
+        </button>
+      </div>
+    </form>
+  );
+}
+const connection = (read: (key: string) => string) => ({
+  name: read("name").trim(),
+  host: read("host").trim(),
+  user: read("user").trim(),
+  password: read("password"),
+  proxy: read("proxy"),
+});
+function VmwareFields({ row }: { row?: VmwareHost }) {
+  const { d } = useApp();
+  const proxies = d.agents.filter(
+    (a) => !a.parentId && !a.proxy && !a.imported && !/vmware/i.test(a.os),
+  );
+  return (
+    <>
       {!proxies.length && (
         <Note tone="warn">
           Zuerst ein Windows- oder Linux-System mit Agent hinzufügen.
@@ -221,7 +235,13 @@ function Vmware({ back }: { back: () => void }) {
       )}
       <div className="grid">
         <Field label="Name">
-          <input name="name" required maxLength={80} placeholder="Produktion" />
+          <input
+            name="name"
+            required
+            maxLength={80}
+            placeholder="Produktion"
+            defaultValue={row?.name}
+          />
         </Field>
         <Field label="ESXi-Host oder vCenter">
           <input
@@ -229,38 +249,79 @@ function Vmware({ back }: { back: () => void }) {
             required
             maxLength={200}
             placeholder="vcenter.example.com"
+            defaultValue={row?.host}
           />
         </Field>
         <Field label="Benutzer">
-          <input name="user" required autoComplete="off" />
+          <input
+            name="user"
+            required
+            autoComplete="off"
+            defaultValue={row?.user}
+          />
         </Field>
-        <Field label="Passwort">
+        <Field label="Passwort" hint={row && "Leer lassen, um es zu behalten."}>
           <input
             name="password"
             type="password"
-            required
+            required={!row}
             autoComplete="new-password"
           />
         </Field>
       </div>
       <Field label="Lesen über">
-        <select name="proxy" required>
+        <select name="proxy" required defaultValue={row?.proxy}>
           {proxies.map((a) => (
-            <option key={a.id} value={a.id} disabled={!a.online}>
+            <option
+              key={a.id}
+              value={a.id}
+              disabled={!a.online && a.id !== row?.proxy}
+            >
               {a.hostname}
               {a.online ? "" : " (offline)"}
             </option>
           ))}
         </select>
       </Field>
-      {error && <Note tone="bad">{error}</Note>}
-      <div className="tools">
-        <Back run={back} />
-        <button className="primary" disabled={busy || !proxies.length}>
-          Verbinden
-        </button>
-      </div>
-    </form>
+    </>
+  );
+}
+export function ConnectionDialog({ agent }: { agent: Agent }) {
+  const { act } = useApp();
+  const [row, load] = useState<VmwareHost>(),
+    [error, fail] = useState("");
+  useEffect(() => {
+    act.vmwareHost(agent.id).then(load, (e: Error) => fail(e.message));
+  }, [agent.id]);
+  return (
+    <Modal title={"Verbindung zu " + agent.hostname}>
+      {!row ? (
+        error ? (
+          <Note tone="bad">{error}</Note>
+        ) : (
+          <p>Wird geladen …</p>
+        )
+      ) : (
+        <Form
+          label="Speichern"
+          submit={(f) =>
+            act.connection(agent.id, {
+              ...connection((k) => f[k] ?? ""),
+              reset_thumbprint: f.reset === "on",
+            })
+          }
+        >
+          {row.attach_status === "failed" && (
+            <Note tone="bad">{row.attach_message}</Note>
+          )}
+          <VmwareFields row={row} />
+          <Check name="reset">
+            Zertifikat des Hosts wurde erneuert (danach unter „Systeme“
+            bestätigen)
+          </Check>
+        </Form>
+      )}
+    </Modal>
   );
 }
 function Demo({ index, back }: { index: number; back: () => void }) {

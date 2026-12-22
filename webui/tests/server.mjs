@@ -117,6 +117,7 @@ const answers = {
     ],
     total: 2,
   },
+  "agents/2/browse": { path: "/", parent: "", entries: [], total: 0 },
   "vm-targets": [
     {
       agent_id: "1",
@@ -221,7 +222,7 @@ const flow = (name, role, run, change = {}) =>
       if (path === "jobs" && type.get("status") === "active")
         return route.fulfill({ json: [] });
       let answer = { ...answers, ...change }[path];
-      if (typeof answer === "function") answer = answer();
+      if (typeof answer === "function") answer = answer(url);
       return answer === 404
         ? route.fulfill({ status: 404, body: "404 page not found" })
         : route.fulfill({ json: answer ?? [] });
@@ -526,7 +527,7 @@ describe("Servermodus mit nachgebildeter API", { concurrency: 4 }, () => {
       // Umbenennen lässt Pfade, Ausschlüsse, Gruppen und Cron unverändert
       await menu("Dateien Büro", "Bearbeiten");
       await p.getByLabel("Name des Auftrags").fill("Dateien neu");
-      for (let i = 0; i < 5; i++) await next.click();
+      for (let i = 0; i < 6; i++) await next.click();
       await click("Änderungen speichern");
       await said("Auftrag gespeichert");
       sent("PUT plans/3", { ...plan, name: "Dateien neu" });
@@ -575,6 +576,141 @@ describe("Servermodus mit nachgebildeter API", { concurrency: 4 }, () => {
       await said("Standard geändert");
       sent("PUT storages/2", { is_default: true });
     },
+  );
+  flow(
+    "Auftrag für einzelne Ordner",
+    "admin",
+    async ({ p, click, said, page, sent }) => {
+      await page("Sicherungen");
+      await click("Auftrag erstellen");
+      const next = p.locator("dialog").getByText("Weiter", { exact: true });
+      await p.getByLabel("Name des Auftrags").fill("Ordner");
+      await p.getByLabel("Guest 1").check();
+      await p.getByLabel("linux1").check();
+      await p.locator("dialog").getByText("Einzelne Ordner").click();
+      // VMs lassen sich nur ganz sichern
+      assert.equal(await p.getByLabel("Guest 1").count(), 0);
+      await next.click();
+      assert.ok(await next.isDisabled());
+      const files = p.locator("dialog .files");
+      await files.getByRole("button", { name: "srv" }).click();
+      await files.getByLabel("daten").check();
+      await files.getByRole("button", { name: "/srv" }).click();
+      await files.getByLabel("etc").check();
+      for (let i = 0; i < 4; i++) await next.click();
+      await click("Durchsuchen");
+      // Beginnt bei den gesicherten Ordnern
+      assert.equal(await files.getByRole("button").count(), 2);
+      await files.getByRole("button", { name: "/srv/daten" }).click();
+      await files.getByLabel("temp").check();
+      await files.getByLabel("abbild.iso").check();
+      await files.getByRole("button", { name: "temp" }).click();
+      // Alles darunter ist schon ausgelassen
+      assert.ok(await files.getByLabel("alt.log").isDisabled());
+      await p.getByLabel("Pfad eingeben").fill("*.tmp");
+      await p.getByLabel("Pfad eingeben").press("Enter");
+      await next.click();
+      await p.locator("dialog").getByText("/srv/daten, /etc").waitFor();
+      await click("Auftrag anlegen");
+      await said("Auftrag gespeichert");
+      const made = sent("POST plans");
+      assert.equal(made.kind, "files");
+      assert.deepEqual(made.paths, ["/srv/daten", "/etc"]);
+      assert.deepEqual(made.excludes, [
+        "/srv/daten/temp/*",
+        "/srv/daten/abbild.iso",
+        "*.tmp",
+      ]);
+      assert.deepEqual(made.targets, ["agent:2"]);
+    },
+    {
+      "agents/2/browse": (url) => {
+        const path = url.searchParams.get("path") || "/";
+        const [folders, files] = {
+          "/": [["etc", "srv"], []],
+          "/srv": [["daten"], []],
+          "/srv/daten": [["temp"], ["abbild.iso"]],
+          "/srv/daten/temp": [[], ["alt.log"]],
+        }[path];
+        return {
+          path,
+          parent: path === "/" ? "" : path.replace(/\/[^/]*$/, "") || "/",
+          entries: [...folders, ...files].map((name) => ({
+            name,
+            path: path.replace(/\/$/, "") + "/" + name,
+            dir: folders.includes(name),
+          })),
+          total: folders.length + files.length,
+        };
+      },
+    },
+  );
+  flow(
+    "VMware-Verbindung ändern",
+    "admin",
+    async ({ p, click, menu, said, page, sent }) => {
+      await page("Systeme");
+      await menu("esx", "Verbindung ändern");
+      await p.locator("dialog").getByText("Anmeldung abgelehnt").waitFor();
+      assert.equal(
+        await p.locator("dialog [name=host]").inputValue(),
+        "192.0.2.9",
+      );
+      await p.locator("dialog [name=password]").fill(" neu ");
+      await p.getByLabel("Zertifikat des Hosts wurde erneuert").check();
+      await click("Speichern");
+      await said("Verbindung wird geprüft");
+      sent("PUT vmware/9", {
+        name: "esx",
+        host: "192.0.2.9",
+        user: "root",
+        password: " neu ",
+        proxy: "2",
+        reset_thumbprint: true,
+      });
+    },
+    {
+      agents: [
+        ...answers.agents,
+        {
+          id: "9",
+          hostname: "esx",
+          os: "vmware",
+          online: true,
+          proxy: "2",
+          proxy_host: "linux1",
+          vms: [],
+        },
+      ],
+      vmware: [
+        {
+          id: "9",
+          name: "esx",
+          host: "192.0.2.9",
+          user: "root",
+          proxy: "2",
+          attach_status: "failed",
+          attach_message: "Anmeldung abgelehnt",
+        },
+      ],
+    },
+  );
+  flow(
+    "Überwachung von außen",
+    "admin",
+    async ({ p, click, said, page, sent }) => {
+      await page("Verwaltung/Benachrichtigungen");
+      await p.getByText("Bearer monitor:0123456789abcdef").waitFor();
+      await click("Neues Token");
+      await click("Neues Token");
+      await said("Einstellungen gespeichert");
+      assert.match(sent("PUT settings").monitor_token, /^[0-9a-f]{32}$/);
+      await click("Abschalten");
+      await click("Abschalten");
+      await said("Einstellungen gespeichert");
+      sent("PUT settings", { monitor_token: "" });
+    },
+    { settings: { monitor_token: "0123456789abcdef" } },
   );
   const transfers = {
     snapshots: [{ ...snapshot, kind: "vm" }],

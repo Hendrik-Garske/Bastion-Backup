@@ -15,6 +15,7 @@ import {
 } from "./model";
 import { build, describe, parse, weekdays, type Mode } from "./schedule";
 import { platformName } from "./Platform";
+import Paths from "./Explorer";
 import { imageable } from "./inventory";
 import { Bar, Check, Choice, Facts, Field, Modal, Note, Steps } from "./ui";
 
@@ -25,6 +26,7 @@ const names = [
   "Aufbewahrung",
   "Erweitert",
   "Übersicht",
+  "Ordner",
 ];
 const fresh: Plan = {
   id: 0,
@@ -94,7 +96,10 @@ export default function JobWizard({
       ? row.plan
       : { ...fresh, targets: given?.filter(imageable).map(targetOf) ?? [] },
   );
-  const [step, next] = useState(0),
+  // Ordner nur, wenn der Auftrag einzelne Ordner sichert
+  const pages = p.kind === "files" ? [0, 6, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5];
+  const [at, next] = useState(0),
+    step = pages[at],
     [plan, time] = useState(() => {
       const s = parse(p.schedule);
       return {
@@ -109,6 +114,16 @@ export default function JobWizard({
   const edit = (v: Partial<Plan>) => set((old) => ({ ...old, ...v }));
   const more = (v: PlanExtra) =>
     set((old) => ({ ...old, extra: { ...old.extra, ...v } }));
+  // Durchsuchen lässt sich, wo ein Agent läuft
+  const systems = d.agents.filter(
+    (a) =>
+      !a.parentId &&
+      !a.proxy &&
+      !a.imported &&
+      p.targets?.some(
+        (t) => t === "all" || t === targetOf(a) || t === "group:" + a.group,
+      ),
+  );
   const others = d.plans.filter((x) => x.plan.id !== p.id);
   const moved =
     !!row &&
@@ -148,15 +163,16 @@ export default function JobWizard({
     "",
     "",
     "",
+    p.paths?.length ? "" : "Bitte mindestens einen Ordner auswählen.",
   ][step];
   return (
     <Modal wide title={row ? "Auftrag bearbeiten" : "Auftrag erstellen"}>
-      <Steps names={names} step={step} />
+      <Steps names={pages.map((n) => names[n])} step={at} />
       <form
         onSubmit={(e) => {
           e.preventDefault();
           if (problem) return;
-          if (step < names.length - 1) next(step + 1);
+          if (at < pages.length - 1) next(at + 1);
           else void run(() => act.savePlan(complete, moved && transfer), close);
         }}
       >
@@ -173,12 +189,32 @@ export default function JobWizard({
                   onChange={(e) => edit({ name: e.target.value })}
                 />
               </Field>
-              {p.kind !== "image" && (
+              {!row && (
+                <div className="grid">
+                  <Choice
+                    on={p.kind === "image"}
+                    title="Ganze Systeme und VMs"
+                    hint="Lassen sich komplett wiederherstellen, auch einzelne Dateien"
+                    pick={() => edit({ kind: "image", paths: [] })}
+                  />
+                  <Choice
+                    on={p.kind === "files"}
+                    title="Einzelne Ordner"
+                    hint="Nur bestimmte Ordner oder Dateien"
+                    pick={() =>
+                      edit({
+                        kind: "files",
+                        // VMs lassen sich nur ganz sichern
+                        targets: p.targets?.filter((t) => !t.startsWith("vm:")),
+                      })
+                    }
+                  />
+                </div>
+              )}
+              {p.kind === "vm" && (
                 <Note>
-                  {p.kind === "files"
-                    ? "Datei-Sicherung von " + p.paths?.join(", ")
-                    : "Sicherung der VMs auf den ausgewählten Hosts" +
-                      (p.paths?.length ? ": " + p.paths.join(", ") : "")}
+                  {"Sicherung der VMs auf den ausgewählten Hosts" +
+                    (p.paths?.length ? ": " + p.paths.join(", ") : "")}
                 </Note>
               )}
               <Picker
@@ -186,6 +222,22 @@ export default function JobWizard({
                 targets={p.targets ?? []}
                 change={(targets) => edit({ targets })}
               />
+            </>
+          )}
+          {step === 6 && (
+            <>
+              <Paths
+                value={p.paths ?? []}
+                change={(paths) => edit({ paths })}
+                systems={systems}
+                placeholder="Oder Pfad eintippen"
+              />
+              {(p.targets?.length ?? 0) > 1 && (
+                <small>
+                  Die Ordner gelten für alle ausgewählten Systeme. Fehlt einer,
+                  steht das in der Meldung der Sicherung.
+                </small>
+              )}
             </>
           )}
           {step === 1 && (
@@ -468,18 +520,26 @@ export default function JobWizard({
               >
                 Momentaufnahme des Datenträgers verwenden (empfohlen)
               </Check>
-              {p.kind === "image" && (
-                <Field
-                  label="Volumes auslassen"
-                  hint="Mit Komma trennen, zum Beispiel E:, /srv/tmp"
-                >
-                  <input
-                    value={(p.skip_volumes ?? []).join(", ")}
-                    onChange={(e) =>
-                      edit({ skip_volumes: e.target.value.split(/,\s?/) })
-                    }
+              {p.kind !== "vm" && (
+                <fieldset>
+                  <legend>Laufwerke, Ordner und Dateien auslassen</legend>
+                  <Paths
+                    exclude
+                    value={[...(p.skip_volumes ?? []), ...(p.excludes ?? [])]}
+                    change={(list) => {
+                      const volumes = p.skip_volumes ?? [];
+                      edit({
+                        skip_volumes:
+                          p.skip_volumes &&
+                          volumes.filter((x) => list.includes(x)),
+                        excludes: list.filter((x) => !volumes.includes(x)),
+                      });
+                    }}
+                    systems={systems}
+                    roots={p.kind === "files" ? (p.paths ?? []) : undefined}
+                    placeholder="Oder eintippen, z. B. *.iso"
                   />
-                </Field>
+                </fieldset>
               )}
               <p>Komprimierung und Verschlüsselung sind immer aktiv.</p>
               {server ? (
@@ -547,6 +607,7 @@ export default function JobWizard({
               rows={[
                 ["Name", complete.name],
                 ["Art", kinds[p.kind] ?? p.kind],
+                p.kind === "files" && ["Ordner", p.paths?.join(", ")],
                 ["Systeme", summary(d.agents, p.targets ?? [])],
                 ["Speicherziel", storeOf(d, p.storage_id)?.name],
                 ["Start", starts(complete, d.plans)],
@@ -565,13 +626,13 @@ export default function JobWizard({
         {error && <Note tone="bad">{error}</Note>}
         <div className="actions">
           {problem && <small>{problem}</small>}
-          {step > 0 && (
-            <button type="button" onClick={() => next(step - 1)}>
+          {at > 0 && (
+            <button type="button" onClick={() => next(at - 1)}>
               Zurück
             </button>
           )}
           <button className="primary" disabled={!!problem || busy}>
-            {step < names.length - 1
+            {at < pages.length - 1
               ? "Weiter"
               : busy
                 ? "Bitte warten …"
@@ -698,7 +759,7 @@ function Picker({
           <div key={a.id} className={a.parentId ? "sub" : undefined}>
             <Check
               checked={covered(a) || targets.includes(targetOf(a))}
-              disabled={covered(a) || (!imageable(a) && kind === "image")}
+              disabled={covered(a) || (!imageable(a) && kind !== "vm")}
               onChange={() => flip(targetOf(a))}
             >
               {a.hostname}

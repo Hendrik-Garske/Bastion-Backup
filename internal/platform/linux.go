@@ -375,3 +375,6 @@ func ScheduleReboot(delay int, msg string) error {
 	_, err := run("systemctl", "reboot")
 	return err
 }
+
+// Drives exist on Windows only.
+func Drives() []string { return nil }

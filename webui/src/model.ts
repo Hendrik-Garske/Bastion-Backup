@@ -373,6 +373,15 @@ export const kinds: Record<string, string> = {
 // Ziel eines Auftrags: ein Agent oder ein Gast über seinen Host
 export const targetOf = (a: Agent) =>
   a.parentId ? "vm:" + a.parentId + ":" + (a.vmId ?? a.id) : "agent:" + a.id;
+export type VmwareHost = {
+  id: string;
+  name: string;
+  host: string;
+  user: string;
+  proxy: string;
+  attach_status?: string;
+  attach_message?: string;
+};
 // Aufträge, die dieses System sichern
 export function plansOf(d: Data, a: Agent): Plan[] {
   const host = a.parentId

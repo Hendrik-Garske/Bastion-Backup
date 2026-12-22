@@ -76,7 +76,8 @@ func Excluded(rel string, patterns []string, fold bool) bool {
 		if p == "" {
 			continue
 		}
-		if ok, _ := path.Match(p, rel); ok {
+		// the literal comparison is for names like "a[1].txt"
+		if ok, _ := path.Match(p, rel); ok || p == rel {
 			return true
 		}
 		// "*" in patterns also covers deeper levels: "Windows/Temp/*"
@@ -94,6 +95,26 @@ func Excluded(rel string, patterns []string, fold bool) bool {
 // returns false when abs does not lie inside root. fold compares without
 // case (Windows).
 func ExcludeBelow(root, abs string, fold bool) (string, bool) {
+	rel, ok := below(root, abs, fold)
+	switch {
+	case !ok:
+		return "", false
+	case rel == "":
+		return "*", true
+	}
+	return rel + "/*", true
+}
+
+// PatternBelow turns an exclude with a full path (C:\Temp\*, /srv/a.iso)
+// into a pattern for a backup that reads from root. It returns false for
+// a pattern that already is relative and for paths outside of root.
+func PatternBelow(root, pattern string, fold bool) (string, bool) {
+	rel, ok := below(root, pattern, fold)
+	return rel, ok && rel != ""
+}
+
+// below returns the part of abs under root in its original spelling.
+func below(root, abs string, fold bool) (string, bool) {
 	norm := func(p string) string {
 		p = strings.TrimRight(strings.ReplaceAll(p, "\\", "/"), "/")
 		if fold {
@@ -103,14 +124,14 @@ func ExcludeBelow(root, abs string, fold bool) (string, bool) {
 	}
 	r, a := norm(root), norm(abs)
 	if a == r {
-		return "*", true
+		return "", true
 	}
 	if !strings.HasPrefix(a, r+"/") {
 		return "", false
 	}
 	// keep the original spelling of the part below root
 	orig := strings.TrimRight(strings.ReplaceAll(abs, "\\", "/"), "/")
-	return orig[len(r)+1:] + "/*", true
+	return orig[len(r)+1:], true
 }
 
 // InlineLimit: streams up to this size are stored in the tree itself.

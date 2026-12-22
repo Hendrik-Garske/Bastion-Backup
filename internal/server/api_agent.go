@@ -23,6 +23,7 @@ import (
 func (s *Server) agentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/agent/enroll", s.handleEnroll)
 	mux.HandleFunc("POST /api/agent/poll", s.agentOnly(s.handlePoll))
+	mux.HandleFunc("POST /api/agent/list/{token}", s.agentOnly(s.handleListReply))
 	mux.HandleFunc("POST /api/agent/goodbye", s.agentOnly(s.handleGoodbye))
 	mux.HandleFunc("POST /api/agent/jobs/{id}/guest", s.agentOnly(s.handleVMGuest))
 	mux.HandleFunc("GET /api/agent/jobs/{id}/guest", s.agentOnly(s.handleVMGuest))
@@ -194,7 +195,12 @@ func (s *Server) handlePoll(w http.ResponseWriter, r *http.Request, p *principal
 	deadline := time.After(25 * time.Second)
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
+	s.lists.able(p.AgentID, info.Lists)
 	for {
+		if l := s.lists.next(p.AgentID); l != nil {
+			writeJSON(w, proto.Job{List: l})
+			return
+		}
 		job, err := s.dispatch(p.AgentID)
 		if err != nil {
 			httpErr(w, 500, "%v", err)
@@ -274,7 +280,11 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request, p *princ
 	s.publishJob(id)
 	var cancel bool
 	s.db.QueryRow(`SELECT cancel FROM jobs WHERE id=?`, id).Scan(&cancel)
-	writeJSON(w, proto.ProgressReply{Cancel: cancel})
+	reply := proto.ProgressReply{Cancel: cancel}
+	if !p.restore() {
+		reply.List = s.lists.next(p.AgentID)
+	}
+	writeJSON(w, reply)
 }
 
 func (s *Server) handleResult(w http.ResponseWriter, r *http.Request, p *principal) {

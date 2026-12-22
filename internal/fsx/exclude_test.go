@@ -36,6 +36,30 @@ func TestExcludeBelow(t *testing.T) {
 	}
 }
 
+func TestPatternBelow(t *testing.T) {
+	for _, c := range []struct {
+		root, pattern string
+		fold          bool
+		want          string
+		ok            bool
+	}{
+		{`C:\`, `C:\Temp\*`, true, "Temp/*", true},
+		{`D:\Daten`, `d:\daten\Abbild.iso`, true, "Abbild.iso", true},
+		{`C:\`, `D:\Temp\*`, true, "", false},
+		{"/", "/srv/cache/*", false, "srv/cache/*", true},
+		{"/home", "/home/*", false, "*", true}, // a volume of its own
+		{"/srv/daten", "temp/*", false, "", false},
+		{"/", "temp/*", false, "", false},
+	} {
+		if got, ok := PatternBelow(c.root, c.pattern, c.fold); got != c.want || ok != c.ok {
+			t.Errorf("PatternBelow(%q, %q) = %q, %v; erwartet %q, %v", c.root, c.pattern, got, ok, c.want, c.ok)
+		}
+	}
+	if !Excluded("a[1].txt", []string{"a[1].txt"}, false) {
+		t.Error("Name mit Klammern nicht erkannt")
+	}
+}
+
 func TestAlwaysReadWindows(t *testing.T) {
 	for rel, want := range map[string]bool{
 		"Windows/System32/config/SOFTWARE":                          true,

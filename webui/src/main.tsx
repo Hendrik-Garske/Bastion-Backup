@@ -23,7 +23,7 @@ import Activities, {
   JobDetails,
   LimitDialog,
 } from "./Activities";
-import AddSystem from "./AddSystem";
+import AddSystem, { ConnectionDialog } from "./AddSystem";
 import Admin, {
   adminTabs,
   DirectoryDialog,
@@ -452,6 +452,8 @@ function Window({
       return <AssignDialog agents={x.agents} />;
     case "edit":
       return <EditDialog agent={x.agent} />;
+    case "connection":
+      return <ConnectionDialog agent={x.agent} />;
     case "remove":
       return <RemoveDialog agent={x.agent} />;
     case "store":

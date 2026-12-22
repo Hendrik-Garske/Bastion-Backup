@@ -109,7 +109,7 @@ func (a *Agent) info() proto.AgentInfo {
 	inf := proto.AgentInfo{
 		Hostname: host, OS: runtime.GOOS, OSVersion: platform.OSVersion(), Arch: runtime.GOARCH,
 		Version: proto.Version, IPs: ips, MACs: macs, RunningJob: a.job,
-		MachineID: a.machineID, Restored: a.restored,
+		MachineID: a.machineID, Restored: a.restored, Lists: true,
 	}
 	if time.Since(a.layAt) > 6*time.Hour {
 		inf.Hardware, _ = machineNow()
@@ -197,6 +197,10 @@ func (a *Agent) Run(ctx context.Context) error {
 			a.adoptIdentity(job)
 			continue
 		}
+		if ok && job.List != nil {
+			go a.answerList(ctx, *job.List)
+			continue
+		}
 		if ok && job.ID != 0 {
 			a.runJob(ctx, job)
 		}
@@ -240,7 +244,13 @@ func (r *reporter) send(ctx context.Context) {
 	r.newLog = nil
 	r.mu.Unlock()
 	var reply proto.ProgressReply
-	if _, err := r.a.c.JSON(ctx, "POST", fmt.Sprintf("/api/agent/jobs/%d/progress", r.job), p, &reply); err == nil && reply.Cancel {
+	if _, err := r.a.c.JSON(ctx, "POST", fmt.Sprintf("/api/agent/jobs/%d/progress", r.job), p, &reply); err != nil {
+		return
+	}
+	if reply.List != nil {
+		go r.a.answerList(ctx, *reply.List)
+	}
+	if reply.Cancel {
 		r.mu.Lock()
 		first := !r.canceled
 		r.canceled = true

@@ -271,14 +271,17 @@ Inhalt eines Speicherziels:
 
 Unter **Sicherungen → Auftrag erstellen** führt ein Assistent durch die Schritte:
 
-1. **Systeme:** Name vergeben und Systeme oder einzelne VMs auswählen. Bei einem Host nimmt **Alle VMs, auch künftige** jede neue VM von selbst auf. Den Host selbst nur auswählen, wenn auch sein eigenes System gesichert werden soll. Das enthält seine Volumes mit Laufwerksbuchstaben, nicht den gemeinsamen Cluster-Speicher (CSV).
+1. **Systeme:** Name vergeben, ganze Systeme oder einzelne Ordner wählen und Systeme oder einzelne VMs auswählen. Bei einem Host nimmt **Alle VMs, auch künftige** jede neue VM von selbst auf. Den Host selbst nur auswählen, wenn auch sein eigenes System gesichert werden soll. Das enthält seine Volumes mit Laufwerksbuchstaben, nicht den gemeinsamen Cluster-Speicher (CSV).
 2. **Speicherziel:** Wohin gesichert wird.
 3. **Zeitplan:** manuell, einmalig, stündlich bis monatlich, nach einem anderen Auftrag oder als Cron-Ausdruck (`0 22 * * *` = täglich 22:00). Es gilt die Zeit des Servers.
 4. **Aufbewahrung:** eine feste Anzahl oder das GFS-Prinzip mit täglichen, wöchentlichen und monatlichen Ständen. Ohne Anzahl bleiben alle Sicherungen erhalten.
-5. **Erweitert:** Bandbreite je System, Momentaufnahme und Volumes, die ausgelassen werden.
+5. **Erweitert:** Bandbreite je System, Momentaufnahme sowie Laufwerke, Ordner und Dateien, die ausgelassen werden.
 6. **Übersicht:** prüfen und anlegen.
 
-- Der Assistent legt **Vollbackups** ganzer Systeme und VMs an. Einzelne Dateien lassen sich daraus jederzeit zurückholen. Vorhandene Aufträge für einzelne Ordner laufen weiter und lassen sich bearbeiten.
+- **Ganze Systeme und VMs** ist der Normalfall. Einzelne Dateien lassen sich auch daraus jederzeit zurückholen.
+- **Einzelne Ordner** sichert nur die angegebenen Pfade, zum Beispiel `D:\Daten` oder `/srv/daten`. Ein defektes System lässt sich daraus nicht wiederherstellen. Fehlt ein Pfad auf einem System, sichert Bastion dort die übrigen und nennt ihn in der Meldung der Sicherung.
+- **Durchsuchen** zeigt die Laufwerke, Ordner und Dateien des gewählten Systems. Der Agent liest sie in diesem Moment, auch während einer Sicherung. Das System muss dafür online sein. Für VMs, die über ihren Host gesichert werden, gibt es keinen Explorer.
+- **Auslassen** kann man Laufwerke, Ordner und Dateien. Ein ausgelassener Ordner ist nach der Wiederherstellung leer vorhanden. Wer statt eines Pfads ein Muster eintippt, meint den gesicherten Ordner oder das Volume: `*.iso` lässt nur ISO-Dateien direkt darin aus.
 - Auslagerungsdatei, Ruhezustand, temporäre Dateien und Update-Cache werden automatisch ausgelassen, beim Backup-Server selbst auch die lokalen Speicherziele.
 - Bastion sichert die VMs eines Hosts in einem Vorgang. Ein zusätzlich gewählter Host bekommt einen eigenen Vorgang mit getrennter Aufbewahrung.
 - Ist ein Rechner zur geplanten Zeit aus, versucht der Server **Wake-on-LAN**. Sonst läuft die Sicherung, sobald er online ist.
@@ -570,11 +573,11 @@ Einstellungen ohne Eintrag in der letzten Spalte fehlen in der Oberfläche. Ein 
 | `max_parallel_backups` | 10 | gleichzeitige Backups | Allgemein |
 | `bandwidth_kbps` | 0 | Bandbreite je System in KB/s, 0 = unbegrenzt | Allgemein |
 | `backup_retries` | 1 | Automatische Backup-Wiederholungen, 0 bis 3 (0 = aus) | Allgemein |
-| `job_stall_minutes` | 30 | laufender Auftrag gilt als fehlgeschlagen, wenn sich der Rechner so lange nicht meldet; 0 = nie |  |
-| `keep_jobs_days` | 180 | abgeschlossene Aufträge samt Protokoll löschen; 0 = nie |  |
+| `job_stall_minutes` | 30 | laufender Auftrag gilt als fehlgeschlagen, wenn sich der Rechner so lange nicht meldet; 0 = nie | Allgemein |
+| `keep_jobs_days` | 180 | abgeschlossene Aufträge samt Protokoll löschen; 0 = nie | Allgemein |
 | `keep_audit_days` | 730 | Audit-Protokoll löschen; 0 = nie | Allgemein |
-| `monitor_token` | leer | Token für `GET /api/monitor` (mindestens 16 Zeichen); leer = Endpunkt aus |  |
-| `skip_offline_days` | 30 | Zeitplan überspringt Rechner, die so lange offline sind (nur bei Ziel „alle“ oder Gruppe); 0 = nie |  |
+| `monitor_token` | leer | Token für `GET /api/monitor` (mindestens 16 Zeichen); leer = Endpunkt aus | Benachrichtigungen |
+| `skip_offline_days` | 30 | Zeitplan überspringt Rechner, die so lange offline sind (nur bei Ziel „alle“ oder Gruppe); 0 = nie | Allgemein |
 | `queue_expire_hours` | 24 | nicht abgeholtes geplantes Backup gilt danach als fehlgeschlagen; 0 = nie | Allgemein |
 | `session_idle_minutes` | 30 | Abmeldung ohne Eingabe; 0 = erst nach zwölf Stunden | Allgemein |
 | `delete_approval` | 1 | Löschen von Hand braucht eine [zweite Person](#löschschutz) | Freigaben |
@@ -583,13 +586,13 @@ Einstellungen ohne Eintrag in der letzten Spalte fehlen in der Oberfläche. Ein 
 | `ldap_fingerprints` | leer | vertraute Zertifikate von Domänencontrollern (SHA-256, durch Leerzeichen getrennt) | Benutzer |
 | `ldap_insecure` | 0 | 1 = AD-Suche ohne Zertifikatsprüfung; gilt nicht für die Anmeldung |  |
 | `auto_update_agents` | 0 | 1 = nach einem Server-Update erhalten alle Agents die neue Version | Updates und Wartung |
-| `auto_rescue_build` | 1 | nach einem Server-Update ein vorhandenes WinPE-Rettungssystem neu bauen; 0 = aus |  |
+| `auto_rescue_build` | 1 | nach einem Server-Update ein vorhandenes WinPE-Rettungssystem neu bauen; 0 = aus | Updates und Wartung |
 | `gc_time` | 03:30 | tägliche Bereinigung (nicht mehr benötigte Chunks löschen) | Updates und Wartung |
-| `scrub_time` | aus | tägliche Integritätsprüfung aller Chunks |  |
+| `scrub_time` | aus | tägliche Integritätsprüfung aller Chunks | Updates und Wartung |
 | `verify_time` | 04:30 | Uhrzeit der automatischen Restore-Prüfung | Updates und Wartung |
 | `verify_days` | 7 | Prüfabstand je Rechner, 0 = aus | Updates und Wartung |
-| `rollout_retry_minutes` | 15 | Abstand der Wiederholungen bei der Verteilung |  |
-| `rollout_retry_hours` | 24 | Zeitraum der Wiederholungen, 0 = keine |  |
+| `rollout_retry_minutes` | 15 | Abstand der Wiederholungen bei der Verteilung | Allgemein |
+| `rollout_retry_hours` | 24 | Zeitraum der Wiederholungen, 0 = keine | Allgemein |
 | `notify_*`, `smtp_*` | – | E-Mail-Benachrichtigung | Benachrichtigungen |
 | `notify_stale_days` | 3 | Warnung bei Rechnern ohne Backup | Benachrichtigungen |
 | `pxe_*` | aus | PXE-Dienste | Rettungssysteme |
@@ -736,7 +739,7 @@ Protokolle:
 
 ## 20. Überwachung von außen
 
-`GET /api/monitor` liefert den Stand als JSON, für Checkmk, Nagios oder eigene Skripte. Der Endpunkt existiert nur, wenn die [Einstellung](#13-einstellungen-referenz) `monitor_token` gesetzt ist. Das Token erlaubt nur diese Abfrage.
+`GET /api/monitor` liefert den Stand als JSON, für Checkmk, Nagios oder eigene Skripte. Einschalten unter **Verwaltung → Benachrichtigungen → Überwachung von außen**. Das Token erlaubt nur diese Abfrage.
 
 ```
 curl -fsSk --pinnedpubkey 'sha256//…' -H "Authorization: Bearer monitor:<Token>" https://<server>:8443/api/monitor

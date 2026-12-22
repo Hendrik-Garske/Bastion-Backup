@@ -3,13 +3,16 @@ package server
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
 	"log"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,7 +128,13 @@ func TestBackupRestoreEndToEnd(t *testing.T) {
 	// change one file, add one: the second backup must only add little
 	os.WriteFile(filepath.Join(src, "klein.txt"), []byte("geändert, jetzt länger als vorher"), 0o644)
 	os.WriteFile(filepath.Join(src, "neu.txt"), make([]byte, 10<<10), 0o644)
-	_, snap2 := run(proto.JobBackup, backup)
+	backup.Paths = append(backup.Paths, src+"-fehlt")
+	job2, snap2 := run(proto.JobBackup, backup)
+	var msg string
+	s.db.QueryRow(`SELECT message FROM jobs WHERE id=?`, job2).Scan(&msg)
+	if !strings.HasSuffix(msg, "Nicht gefunden: "+src+"-fehlt") {
+		t.Errorf("fehlender Ordner nicht gemeldet: %s", msg)
+	}
 	if snap2 == snap1 {
 		t.Fatal("zweites Backup hat keine eigene ID")
 	}
@@ -138,6 +147,28 @@ func TestBackupRestoreEndToEnd(t *testing.T) {
 		t.Errorf("zweites Backup baut auf %q auf, erwartet %q", parent, snap1)
 	}
 
+	// the explorer asks the running agent; an exclude picked there is a full path
+	browse := func(path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/?path="+url.QueryEscape(path), nil)
+		r.SetPathValue("id", resp.AgentID)
+		w := httptest.NewRecorder()
+		s.handleAgentBrowse(w, r, nil)
+		return w
+	}
+	var list proto.ListReply
+	if w := browse(src); w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list.Entries) != 5 || !list.Entries[0].Dir {
+		t.Fatalf("Durchsuchen: %d %s", w.Code, w.Body)
+	}
+	if w := browse(src + "-fehlt"); w.Code != 400 {
+		t.Errorf("fehlender Ordner: %d %s", w.Code, w.Body)
+	}
+	_, snap3 := run(proto.JobBackup, proto.BackupParams{Kind: "files", Paths: []string{src}, Excludes: []string{
+		filepath.Join(src, "ordner", "tief", "*"), filepath.Join(src, "leer.txt")}})
+	want3 := readTree(t, src)
+	for _, x := range []string{"ordner/tief/gross.bin", "ordner/tief/kopie.bin", "leer.txt"} {
+		delete(want3, x)
+	}
+
 	// both backups restore to exactly the state they were taken from
 	want2 := readTree(t, src)
 	want1 := map[string]string{}
@@ -147,7 +178,7 @@ func TestBackupRestoreEndToEnd(t *testing.T) {
 	for i, c := range []struct {
 		snap string
 		want map[string]string
-	}{{snap1, want1}, {snap2, want2}} {
+	}{{snap1, want1}, {snap2, want2}, {snap3, want3}} {
 		target := filepath.Join(t.TempDir(), fmt.Sprintf("ziel%d", i))
 		run(proto.JobRestoreFiles, proto.RestoreFilesParams{SnapshotID: c.snap, Volume: src, Target: target, Overwrite: "always"})
 		got := readTree(t, target)

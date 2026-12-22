@@ -40,6 +40,7 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /api/agents", s.admin("viewer", s.handleAgents))
 	mux.HandleFunc("GET /api/agents/{id}", s.admin("viewer", s.handleAgent))
+	mux.HandleFunc("GET /api/agents/{id}/browse", s.admin("admin", s.handleAgentBrowse))
 	mux.HandleFunc("PATCH /api/agents/{id}", s.admin("operator", s.handleAgentPatch))
 	mux.HandleFunc("DELETE /api/agents/{id}", s.admin("admin", s.handleAgentDelete))
 	mux.HandleFunc("GET /api/vmware", s.admin("viewer", s.handleVMwareHosts))

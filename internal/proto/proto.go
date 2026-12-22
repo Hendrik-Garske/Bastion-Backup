@@ -52,6 +52,8 @@ type AgentInfo struct {
 	// Hardware is sent together with Layout (every few hours) and on start.
 	Hardware   *Hardware `json:"hardware,omitempty"`
 	RunningJob int64     `json:"running_job,omitempty"`
+	// Lists: this agent answers ListRequest.
+	Lists bool `json:"lists,omitempty"`
 	// VMs are the virtual machines of a Hyper-V host. Sent every few
 	// minutes, not with every poll: nil means "unchanged", an empty list
 	// means the host has no VMs (any more).
@@ -164,6 +166,30 @@ type Job struct {
 	ID     int64           `json:"id"`
 	Type   string          `json:"type"`
 	Params json.RawMessage `json:"params"`
+	// List is set instead of a job: the server asks for a folder's content.
+	List *ListRequest `json:"list,omitempty"`
+}
+
+// ListRequest asks an agent what a folder contains, for the file explorer
+// of the plan editor. "" stands for the drives (Windows) or / (Linux).
+type ListRequest struct {
+	Token string `json:"token"`
+	Path  string `json:"path"`
+}
+
+type ListEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Dir  bool   `json:"dir,omitempty"`
+	Size int64  `json:"size,omitempty"`
+}
+
+type ListReply struct {
+	Path    string      `json:"path"`
+	Parent  string      `json:"parent"`
+	Entries []ListEntry `json:"entries"`
+	Total   int         `json:"total"` // more than len(Entries) in huge folders
+	Error   string      `json:"error,omitempty"`
 }
 
 type BackupParams struct {
@@ -218,7 +244,8 @@ type SpaceReply struct {
 
 // ProgressReply tells the agent to cancel the running job.
 type ProgressReply struct {
-	Cancel bool `json:"cancel"`
+	Cancel bool         `json:"cancel"`
+	List   *ListRequest `json:"list,omitempty"`
 }
 
 type RestoreImageParams struct {

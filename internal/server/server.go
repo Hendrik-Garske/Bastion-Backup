@@ -70,6 +70,7 @@ type Server struct {
 	fp         string
 
 	enqueueMu sync.Mutex
+	lists     listQueue // see explore.go
 	wakeMu    sync.Mutex
 	wake      map[string]chan struct{}
 

@@ -31,6 +31,7 @@ func newSnapshotID() string {
 }
 
 type backupRun struct {
+	missing []string // folders of the plan this machine does not have
 	a       *Agent
 	rep     *reporter
 	up      *transfer.Uploader
@@ -71,6 +72,7 @@ func (a *Agent) backup(ctx context.Context, rep *reporter, p proto.BackupParams)
 	}
 
 	var specs []platform.VolumeSpec
+	var missing []string
 	if p.Kind == "image" {
 		m, err := platform.CaptureLayout()
 		if err != nil {
@@ -108,6 +110,7 @@ func (a *Agent) backup(ctx context.Context, rep *reporter, p proto.BackupParams)
 			if _, err := os.Stat(path); err != nil {
 				rep.Log("Pfad %s: %v", path, err)
 				snap.Warnings = append(snap.Warnings, fmt.Sprintf("%s nicht gefunden", path))
+				missing = append(missing, path)
 				continue
 			}
 			specs = append(specs, platform.VolumeSpec{Key: path, Source: path})
@@ -117,7 +120,7 @@ func (a *Agent) backup(ctx context.Context, rep *reporter, p proto.BackupParams)
 		}
 	}
 
-	return a.storeVolumes(ctx, rep, &backupRun{a: a, rep: rep}, snap, specs, p, parent)
+	return a.storeVolumes(ctx, rep, &backupRun{a: a, rep: rep, missing: missing}, snap, specs, p, parent)
 }
 
 // storeVolumes reads the volumes, uploads them and stores the snapshot.
@@ -177,6 +180,9 @@ func (a *Agent) storeVolumes(ctx context.Context, rep *reporter, r *backupRun, s
 	msg := fmt.Sprintf("%d Dateien, %s gelesen, %s neu übertragen", r.files, layout.Human(r.bytes), layout.Human(newBytes))
 	if errs > 0 {
 		msg += fmt.Sprintf(", %d Dateien nicht lesbar", errs)
+	}
+	if len(r.missing) > 0 {
+		msg += ". Nicht gefunden: " + strings.Join(r.missing, ", ")
 	}
 	return proto.JobResult{Success: true, Message: msg, SnapshotID: snap.ID}
 }
@@ -239,7 +245,13 @@ func (r *backupRun) volume(ctx context.Context, spec platform.VolumeSpec, p prot
 		readRoot = platform.JoinSnap(s.Root, rel)
 	}
 
-	excludes := append([]string{}, p.Excludes...)
+	excludes := []string{}
+	for _, e := range p.Excludes {
+		if pat, ok := fsx.PatternBelow(spec.Source, e, runtime.GOOS == "windows"); ok {
+			e = pat
+		}
+		excludes = append(excludes, e)
+	}
 	for _, abs := range p.ExcludePaths {
 		if pat, ok := fsx.ExcludeBelow(spec.Source, abs, runtime.GOOS == "windows"); ok {
 			excludes = append(excludes, pat)

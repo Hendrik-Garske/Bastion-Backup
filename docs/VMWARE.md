@@ -17,8 +17,8 @@ und der lesende Agent.
   der Proxy das Passwort nicht. Zum Vergleich auf dem Host:
   `openssl x509 -in /etc/vmware/ssl/rui.crt -noout -fingerprint -sha256`
 - Wechselt das Zertifikat, bricht die Verbindung ab, bis es zurückgesetzt und neu
-  bestätigt wird. In der Oberfläche fehlt das noch: über die Schnittstelle
-  `PUT /api/vmware/{id}` mit `reset_thumbprint`, ebenso ein neues Passwort.
+  bestätigt wird: im Menü des Hosts **Verbindung ändern**, dort „Zertifikat des
+  Hosts wurde erneuert“. Auch Passwort, Adresse und lesender Agent stehen dort.
 - Der Host hat eine eigene Kennung beim Server. Der Proxy fragt unter dieser
   Kennung nach Aufträgen. Fällt der Proxy aus, ist der Host offline.
 - Der Host braucht eine Lizenz mit freigeschalteter API. Mit der kostenlosen

@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
   # Release: auf der Seite „Actions“ über „Run workflow“ mit einer Version
   workflow_dispatch:

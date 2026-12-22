@@ -558,3 +558,57 @@ export function demoFiles(path: string, q: string): Entry[] {
         .filter((e) => e.name.toLowerCase().includes(q.toLowerCase()))
     : list(path);
 }
+// Ordner eines Systems, wie sie der Agent meldet
+export function demoFolder(agent: Agent | undefined, path: string) {
+  const windows = /windows/i.test(agent?.os ?? "");
+  const sep = windows ? "\\" : "/";
+  if (windows && !path)
+    return {
+      path: "",
+      parent: "",
+      entries: ["C:\\", "D:\\"].map((p) => ({
+        name: p,
+        path: p,
+        dir: true,
+        size: 0,
+      })),
+      total: 2,
+    };
+  const here = path || "/";
+  const parts = here.split(sep).filter(Boolean);
+  const names: [string, number][] =
+    parts.length > (windows ? 1 : 0)
+      ? parts.length > 3
+        ? []
+        : [
+            ["Archiv", 0],
+            ["Projekte", 0],
+            ["Abbild.iso", 4.7e9],
+            ["Notizen.txt", 8200],
+          ]
+      : (windows
+          ? ["Daten", "Programme", "Users", "Windows"]
+          : ["etc", "home", "opt", "srv", "var"]
+        ).map((n) => [n, 0]);
+  const base = here.endsWith(sep) ? here : here + sep;
+  return {
+    path: here,
+    parent:
+      parts.length > 1
+        ? parts
+            .slice(0, -1)
+            .join(sep)
+            .replace(/^(?!\w:)/, sep)
+            .replace(/:$/, ":\\")
+        : windows || !parts.length
+          ? ""
+          : "/",
+    entries: names.map(([name, size]) => ({
+      name,
+      path: base + name,
+      dir: !size,
+      size,
+    })),
+    total: names.length,
+  };
+}

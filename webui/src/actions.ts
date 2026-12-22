@@ -1,5 +1,12 @@
 import { request, server, upload } from "./api";
-import { demoDetail, demoFiles, demoTargets, nextRun, planRow } from "./demo";
+import {
+  demoDetail,
+  demoFiles,
+  demoFolder,
+  demoTargets,
+  nextRun,
+  planRow,
+} from "./demo";
 import {
   date,
   now,
@@ -19,6 +26,7 @@ import {
   type Target,
   type User,
   type Vm,
+  type VmwareHost,
   type Volume,
 } from "./model";
 
@@ -349,6 +357,15 @@ export function createActions(
     }) {
       return send("VMware-Host wird verbunden", "vmware", "POST", v);
     },
+    async vmwareHost(id: string) {
+      const list = await request<VmwareHost[]>("vmware");
+      const row = list.find((x) => x.id === id);
+      if (!row) throw new Error("VMware-Host nicht gefunden");
+      return row;
+    },
+    async connection(id: string, v: object) {
+      return send("Verbindung wird geprüft", "vmware/" + id, "PUT", v);
+    },
 
     // ---- Aufträge ----
     async savePlan(p: Plan, move = false) {
@@ -498,6 +515,18 @@ export function createActions(
         parent?: string;
         entries: { name: string; path: string }[];
       }>("storages/browse?path=" + encodeURIComponent(path));
+    },
+
+    // Ordner auf einem System, gelesen von seinem Agent
+    async look(id: string, path: string) {
+      if (!server)
+        return demoFolder(
+          get().agents.find((a) => a.id === id),
+          path,
+        );
+      return request<ReturnType<typeof demoFolder>>(
+        "agents/" + id + "/browse?path=" + encodeURIComponent(path),
+      );
     },
 
     // ---- Sicherungsstände ----
