@@ -78,7 +78,7 @@ Bastion ist eine selbst gehostete, zentral verwaltete Backup-Lösung für Window
   - Ein Chunk wird über seinen SHA-256 identifiziert, mit zstd komprimiert und mit AES-256-GCM verschlüsselt.
   - Gleiche Blöcke speichert ein Speicherziel nur einmal, auch über alle Rechner hinweg.
 - **Verzeichnisbaum:** Jedes Volume wird als JSONL-Baum mit allen Metadaten gespeichert, selbst wieder in Chunks.
-- **Snapshot-Beschreibung:** Ein Backup ist eine JSON-Beschreibung (Rechner, Zeit, Partitionslayout, Volumes, Baum-Chunks). Sie liegt in der Datenbank **und** als Datei im Speicherziel (`snapshots/<id>.json`).
+- **Snapshot-Beschreibung:** Ein Backup ist eine JSON-Beschreibung (Rechner, Zeit, Partitionslayout, Volumes, Baum-Chunks). Sie liegt in der Datenbank **und** als Datei im Speicherziel (`snapshots/<id>.json`). Lässt sich die Datei nicht schreiben, bleibt das Backup gültig; der Fehler steht im Protokoll des Auftrags und im Server-Log.
 
 ### Warum dateibasierte Images?
 Ein Sektor-Image passt nicht auf eine kleinere Festplatte. Bastion sichert deshalb jedes Volume aus dem Snapshot mit allen Metadaten, dazu das Partitionslayout:

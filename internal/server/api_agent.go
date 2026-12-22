@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -618,15 +617,37 @@ func (s *Server) handlePostSnapshot(w http.ResponseWriter, r *http.Request, p *p
 		httpErr(w, 409, "für diesen Auftrag wurde bereits ein Backup gespeichert")
 		return
 	}
-	// also as files, so a storage can be read without the database
-	os.WriteFile(s.path("snapshots", snap.ID+".json"), []byte(data), 0o600)
-	os.MkdirAll(filepath.Join(st.Dir(), "snapshots"), 0o700)
-	os.WriteFile(filepath.Join(st.Dir(), "snapshots", snap.ID+".json"), []byte(data), 0o600)
+	s.saveDescription(jobID, st, snap.ID, data)
 	s.bg("buildIndex", func() { s.buildIndex(snap.ID) })
 	if q := int64(s.settingInt("quarantine_at", 0)); q > 0 && q >= started {
 		s.bg("checkComplete", func() { s.checkComplete(snap.ID, st, &snap) })
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// writeDescription writes the description of a backup to snapshots/ below
+// dir, a storage or the data directory.
+func writeDescription(dir, id, data string) error {
+	return repo.WriteDurable(filepath.Join(dir, "snapshots", id+".json"), []byte(data))
+}
+
+// saveDescription stores the description of an accepted backup as files
+// too, so a storage can be read without the database: a rebuilt server
+// finds the backups made after its last server backup only there. The
+// backup itself is complete, so a failure does not undo it; it goes to the
+// server log and the log of the job.
+func (s *Server) saveDescription(job int64, st *repo.Store, id, data string) {
+	warn := func(format string, args ...any) {
+		msg := fmt.Sprintf(format, args...)
+		s.log.Print(msg)
+		s.appendLog(job, []string{time.Now().Format("15:04:05 ") + msg})
+	}
+	if err := writeDescription(st.Dir(), id, data); err != nil {
+		warn("Achtung: Beschreibung von Backup %s nicht in den Speicherort geschrieben: %v. Muss der Server neu aufgebaut werden, fehlt dieses Backup, wenn es nicht in der Server-Sicherung steht.", id, err)
+	}
+	if err := writeDescription(s.opt.DataDir, id, data); err != nil {
+		warn("Kopie der Beschreibung von Backup %s nicht in den Datenordner geschrieben: %v", id, err)
+	}
 }
 
 // missingChunks counts the chunks a snapshot references that are not in

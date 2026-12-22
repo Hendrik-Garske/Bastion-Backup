@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"time"
 
 	"bastion/internal/layout"
@@ -168,10 +166,16 @@ func (s *Server) runMove(job, planID, to int64) {
 			finish("failed", fmt.Sprintf("Ziel-Speicherort: %v", err))
 			return
 		}
-		// all chunks are in place, verified and on disk: switch the snapshot over
-		os.MkdirAll(filepath.Join(dst.Dir(), "snapshots"), 0o700)
-		os.WriteFile(filepath.Join(dst.Dir(), "snapshots", x.id+".json"), []byte(x.data), 0o600)
-		s.db.Exec(`UPDATE snapshots SET storage_id=? WHERE id=?`, to, x.id)
+		// all chunks are in place, verified and on disk: switch the snapshot
+		// over, once its description is there too
+		err = writeDescription(dst.Dir(), x.id, x.data)
+		if err == nil {
+			_, err = s.db.Exec(`UPDATE snapshots SET storage_id=? WHERE id=?`, to, x.id)
+		}
+		if err != nil {
+			finish("failed", fmt.Sprintf("Backup %s nicht umgestellt: %v; %d von %d Backups verschoben", x.id, err, i, len(snaps)))
+			return
+		}
 		logf("Backup %s verschoben (%d Chunks)", x.id, len(ids))
 	}
 	s.bg("updateRepoStats", func() { s.updateRepoStats() })

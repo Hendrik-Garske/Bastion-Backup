@@ -45,7 +45,7 @@ func writeLoose(t *testing.T, s *Store, data []byte) ID {
 	rand.Read(nonce)
 	blob := append(append([]byte{}, magic...), nonce...)
 	blob = s.aead.Seal(blob, nonce, Compress(data), id[:])
-	if err := writeDurable(s.loosePath(id), blob); err != nil {
+	if err := WriteDurable(s.loosePath(id), blob); err != nil {
 		t.Fatal(err)
 	}
 	s.hasLoose = true

@@ -55,7 +55,7 @@ func (s *Store) SaveIndexCache() error {
 	}
 	s.mu.Unlock()
 	buf = binary.LittleEndian.AppendUint32(buf, checksum(buf))
-	return writeDurable(s.indexCachePath(), buf)
+	return WriteDurable(s.indexCachePath(), buf)
 }
 
 // readIndexCache returns nil when there is no valid cache.

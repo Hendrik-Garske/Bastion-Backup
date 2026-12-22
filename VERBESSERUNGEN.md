@@ -11,7 +11,7 @@ Funktions- und Dateiangaben beziehen sich auf den Stand nach Commit `1971b32`.
 | 1 | **Agent-Übernahme per Installations-Token.** Wer ein gültiges Token hatte, konnte sich mit Hostname und MAC eines vorhandenen Rechners anmelden und bekam dessen ID samt Zugriff auf dessen Backups. Der MAC-Vergleich war ein Teilstring-Vergleich, das Herunterzählen der Token-Nutzungen nicht atomar. | Jede Anmeldung bekommt eine neue ID. Ein Vorgänger mit gleichem Namen und exakt gleicher MAC wird nur in `agents.replaces` vermerkt; ein Administrator übernimmt den Verlauf per „Verlauf übernehmen“ (`handleAgentMerge`). Token-Nutzungen werden atomar gezählt. | `TestEnrollNoTakeover`, `TestEnrollTokenUses` |
 | 2 | **Wiederherstellung schreibt außerhalb des Zielordners.** Pfade aus dem Verzeichnisbaum wurden ungeprüft an das Ziel gehängt (`../`, absolute Pfade, Einträge unterhalb eines zuvor wiederhergestellten Symlinks). Ausgeführt als root bzw. SYSTEM. | `internal/fsx/guard.go` prüft jeden Pfad und Hardlink-Ziel mit `filepath.IsLocal` und lehnt Einträge unterhalb wiederhergestellter Symlinks/Junctions ab. Gilt für Agent und Rettungsumgebung. ZIP-Downloads überspringen solche Namen. | `TestPathGuard` |
 | 3 | **Ein kompromittierter Client konnte seine Backup-Historie löschen.** Zeitstempel und Plan-ID eines Snapshots kamen vom Agent, ein laufender Auftrag war nicht nötig; gefälschte Snapshots verdrängten über die Aufbewahrung die echten. | Snapshots werden nur für den laufenden Backup-Auftrag angenommen (eins pro Auftrag, `snapshots.job_id`). Plan, Art und Zeit kommen vom Server. | `TestSnapshotBoundToJob` |
-| 4 | **Chunks ohne `fsync`.** Nach einem Stromausfall konnte eine leere oder halbe Datei unter dem endgültigen Namen liegen; `Has()` meldete sie als vorhanden, sie wurde nie neu hochgeladen. | `writeDurable` in `internal/repo/store.go` schreibt mit `fsync` vor dem Umbenennen. Zu kurze Chunk-Dateien gelten als fehlend. | `TestTornChunkIsMissing` |
+| 4 | **Chunks ohne `fsync`.** Nach einem Stromausfall konnte eine leere oder halbe Datei unter dem endgültigen Namen liegen; `Has()` meldete sie als vorhanden, sie wurde nie neu hochgeladen. | `WriteDurable` in `internal/repo/store.go` schreibt mit `fsync` vor dem Umbenennen. Zu kurze Chunk-Dateien gelten als fehlend. | `TestTornChunkIsMissing` |
 | 5 | **Defekte Chunks heilten nie.** Die Integritätsprüfung meldete sie nur; inkrementelle Backups übernahmen die Chunks unveränderter Dateien ungeprüft. | Defekte Chunks kommen nach `quarantine/`. Betroffene Backups werden als beschädigt markiert (`snapshots.damaged`) und nicht mehr als Basis für inkrementelle Backups verwendet, damit die Daten neu hochgeladen werden. Backups, die während der Prüfung laufen, werden beim Eintreffen nachgeprüft (`checkComplete`). Die Bereinigung bricht an bekannt beschädigten Backups nicht mehr ab. | `TestScrubQuarantine` |
 
 Verhaltensänderung: Ein neu installierter Rechner startet ohne alten Verlauf, bis ein Administrator auf „Verlauf übernehmen“ klickt. Bis dahin ist sein erstes Backup vollständig.
@@ -50,6 +50,13 @@ Verhaltensänderung: Ein neu installierter Rechner startet ohne alten Verlauf, b
 | **Ziel „alle“ erfasste auch stillgelegte Rechner**; ein nie abgeholter Auftrag wartete für immer. | Der Zeitplan überspringt Rechner, die länger als `skip_offline_days` (30) offline sind, sofern sie nicht namentlich im Plan stehen. Nicht abgeholte Backups gelten nach `queue_expire_hours` (24) als fehlgeschlagen. | `TestOfflineMachines` |
 | **JSON ohne Zeichensatz.** PowerShell 5 las Umlaute falsch. | `Content-Type: application/json; charset=utf-8`. | `TestJSONCharset` |
 
+## Behoben (nach 0.7.0)
+
+| Problem | Lösung | Test |
+|---|---|---|
+| **Beschreibungen der Backups konnten fehlen.** `snapshots/*.json` wurde ohne `fsync` und ohne Fehlerprüfung geschrieben. Ein neu aufgebauter Server übernimmt Backups, die nach der letzten Server-Sicherung entstanden sind, nur daraus; das fehlende Backup fiel niemandem auf. | Alle Stellen schreiben mit `WriteDurable`, ebenso die Server-Sicherung. Schlägt es beim Annehmen oder Importieren fehl, bleibt das Backup gültig und der Fehler steht im Server-Log und im Protokoll des Auftrags. Das Verschieben stellt erst nach dem Schreiben um, sonst schlägt der Auftrag fehl. Unlesbare Beschreibungen meldet der neue Server im Log. | `TestDescriptionWritten`, `TestDescriptionFailureReported`, `TestMoveNeedsDescription`, `TestImportReportsBrokenDescription` |
+| **Ungeprüfte Abfragen in Handlern.** Lieferte die Datenbank einen Fehler, war `rows` nil und der Aufruf endete in einer Panic. | Die letzten sechs Stellen antworten mit Fehler 500. | `TestQueryErrors` |
+
 ## Offen: Sicherheit
 
 - **Anmeldebremse hinter Reverse-Proxy.** Mit `-http` sehen alle Anfragen wie von der Proxy-Adresse aus. Vorschlag: `X-Forwarded-For` von einer konfigurierten Proxy-Adresse auswerten.
@@ -57,8 +64,7 @@ Verhaltensänderung: Ein neu installierter Rechner startet ohne alten Verlauf, b
 
 ## Offen: Stabilität
 
-- **Ungeprüfte Abfragen in Handlern.** An mehreren Stellen steht `rows, _ := s.db.Query(...)`, danach wird `rows` ohne Prüfung benutzt (z. B. `getPlan`, `planAgents`, `handleTokens`, `handleUsers`, `handleAudit`). Liefert die Datenbank einen Fehler, ist `rows` nil und der Aufruf panict; im Zeitplaner-Goroutine beendet das den ganzen Server.
-- **Ignorierte Fehler.** Viele `s.db.Exec`-Aufrufe und das Schreiben der Snapshot-JSON-Dateien in `handlePostSnapshot` prüfen den Fehler nicht. Bei gesperrter Datenbank gehen Zustandsänderungen still verloren.
+- **Ignorierte Fehler.** Viele `s.db.Exec`-Aufrufe prüfen den Fehler nicht. Bei gesperrter Datenbank gehen Zustandsänderungen still verloren.
 
 ## Offen: Performance
 

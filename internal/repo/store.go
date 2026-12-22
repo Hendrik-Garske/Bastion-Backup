@@ -303,7 +303,7 @@ func writeIdx(p string, entries []idxEntry) error {
 		buf = binary.LittleEndian.AppendUint32(buf, e.n)
 	}
 	buf = binary.LittleEndian.AppendUint32(buf, checksum(buf))
-	return writeDurable(p, buf)
+	return WriteDurable(p, buf)
 }
 
 func readIdx(p string) ([]idxEntry, error) {
@@ -520,10 +520,10 @@ func (s *Store) Seal() error {
 // Close finishes the open pack. The store must not be used afterwards.
 func (s *Store) Close() error { return s.Seal() }
 
-// writeDurable writes a file so that after a crash it is either complete
+// WriteDurable writes a file so that after a crash it is either complete
 // under its final name or absent: data is flushed to disk before the
 // rename, and the rename itself is flushed where the OS allows it.
-func writeDurable(p string, data []byte) error {
+func WriteDurable(p string, data []byte) error {
 	dir := filepath.Dir(p)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

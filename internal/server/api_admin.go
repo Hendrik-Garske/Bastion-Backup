@@ -212,8 +212,12 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, u *user
 	if stale > 0 {
 		cutoff = now() - int64(stale)*86400
 	}
-	rows, _ := s.db.Query(`SELECT a.id,a.hostname,a.last_seen,COALESCE(MAX(sn.time),0) FROM agents a
+	rows, err := s.db.Query(`SELECT a.id,a.hostname,a.last_seen,COALESCE(MAX(sn.time),0) FROM agents a
 		LEFT JOIN snapshots sn ON sn.agent_id=a.id AND sn.deleted=0 WHERE a.removed=0 AND a.imported=0 GROUP BY a.id HAVING COALESCE(MAX(sn.time),0) < ? ORDER BY a.hostname`, cutoff)
+	if err != nil {
+		httpErr(w, 500, "Rechner ohne aktuelles Backup konnten nicht geladen werden: %v", err)
+		return
+	}
 	var problems []map[string]any
 	for rows.Next() {
 		var id, host string
@@ -597,7 +601,11 @@ func (s *Server) handleAgentUpdate(w http.ResponseWriter, r *http.Request, u *us
 	if ids[0] == "all" {
 		ids = nil
 		grp := r.URL.Query().Get("group")
-		rows, _ := s.db.Query(`SELECT id FROM agents WHERE removed=0 AND imported=0 AND proxy='' AND (?='' OR grp=?)`, grp, grp)
+		rows, err := s.db.Query(`SELECT id FROM agents WHERE removed=0 AND imported=0 AND proxy='' AND (?='' OR grp=?)`, grp, grp)
+		if err != nil {
+			httpErr(w, 500, "Rechner konnten nicht geladen werden: %v", err)
+			return
+		}
 		for rows.Next() {
 			var id string
 			rows.Scan(&id)
@@ -1507,7 +1515,11 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request, u *u
 }
 
 func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, u *user) {
-	rows, _ := s.db.Query(`SELECT id,name,role,created,source FROM users ORDER BY name`)
+	rows, err := s.db.Query(`SELECT id,name,role,created,source FROM users ORDER BY name`)
+	if err != nil {
+		httpErr(w, 500, "Benutzer konnten nicht geladen werden: %v", err)
+		return
+	}
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
@@ -1596,7 +1608,11 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request, u *user)
 }
 
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, u *user) {
-	rows, _ := s.db.Query(`SELECT time,user,action,detail FROM audit ORDER BY id DESC LIMIT 300`)
+	rows, err := s.db.Query(`SELECT time,user,action,detail FROM audit ORDER BY id DESC LIMIT 300`)
+	if err != nil {
+		httpErr(w, 500, "Protokolleinträge konnten nicht geladen werden: %v", err)
+		return
+	}
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {

@@ -195,13 +195,7 @@ func (s *Server) runServerBackup(by string) (serverBackupStatus, error) {
 			continue
 		}
 		dir := filepath.Join(store.Dir(), serverBackupDir)
-		os.MkdirAll(dir, 0o700)
-		tmp := filepath.Join(dir, name+".tmp")
-		if err := os.WriteFile(tmp, data, 0o600); err != nil {
-			errs = append(errs, fmt.Sprintf("%s: %v", label, err))
-			continue
-		}
-		if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
+		if err := repo.WriteDurable(filepath.Join(dir, name), data); err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", label, err))
 			continue
 		}
@@ -429,10 +423,12 @@ func (s *Server) importNewerSnapshots() {
 		for _, f := range files {
 			b, err := os.ReadFile(f)
 			if err != nil {
+				s.log.Printf("Import: Beschreibung nicht lesbar, Backup übersprungen: %v", err)
 				continue
 			}
 			var snap repo.Snapshot
 			if json.Unmarshal(b, &snap) != nil || snap.ID == "" {
+				s.log.Printf("Import: Beschreibung %s beschädigt, Backup übersprungen", f)
 				continue
 			}
 			var exists int
@@ -456,9 +452,13 @@ func (s *Server) importNewerSnapshots() {
 				newBytes += v.NewBytes
 			}
 			if _, err := s.db.Exec(`INSERT INTO snapshots(id,agent_id,plan_id,time,kind,files,bytes,new_bytes,data,storage_id,locked_until) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-				snap.ID, snap.AgentID, snap.PlanID, snap.Time.Unix(), snap.Kind, nfiles, size, newBytes, string(b), id, s.lockUntil(snap.Time.Unix())); err == nil {
-				os.WriteFile(s.path("snapshots", snap.ID+".json"), b, 0o600)
-				n++
+				snap.ID, snap.AgentID, snap.PlanID, snap.Time.Unix(), snap.Kind, nfiles, size, newBytes, string(b), id, s.lockUntil(snap.Time.Unix())); err != nil {
+				s.log.Printf("Import: Backup %s nicht übernommen: %v", snap.ID, err)
+				continue
+			}
+			n++
+			if err := writeDescription(s.opt.DataDir, snap.ID, string(b)); err != nil {
+				s.log.Printf("Kopie der Beschreibung von Backup %s nicht in den Datenordner geschrieben: %v", snap.ID, err)
 			}
 		}
 	}

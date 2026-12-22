@@ -401,9 +401,7 @@ func (s *Server) importBundle(job int64, sc *bundle.Scanner, size int64, target 
 		snap.ID, owner, snap.Time.Unix(), snap.Kind, files, bytes, fresh, data, storage, job, s.lockUntil(now())); err != nil {
 		return "", err
 	}
-	os.WriteFile(s.path("snapshots", snap.ID+".json"), []byte(data), 0o600)
-	os.MkdirAll(filepath.Join(st.Dir(), "snapshots"), 0o700)
-	os.WriteFile(filepath.Join(st.Dir(), "snapshots", snap.ID+".json"), []byte(data), 0o600)
+	s.saveDescription(job, st, snap.ID, data)
 	s.db.Exec(`UPDATE jobs SET agent_id=?,snapshot_id=? WHERE id=?`, owner, snap.ID, job)
 	s.bg("buildIndex", func() { s.buildIndex(snap.ID) })
 	return fmt.Sprintf("Sicherung von %s vom %s importiert (%s)", sc.Info.Name(), snap.Time.Local().Format("02.01.2006 15:04"), layout.Human(bytes)), nil

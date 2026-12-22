@@ -28,7 +28,11 @@ import (
 // ---------- credentials ----------
 
 func (s *Server) handleCredentials(w http.ResponseWriter, r *http.Request, u *user) {
-	rows, _ := s.db.Query(`SELECT id,name,kind,username,created FROM credentials ORDER BY name`)
+	rows, err := s.db.Query(`SELECT id,name,kind,username,created FROM credentials ORDER BY name`)
+	if err != nil {
+		httpErr(w, 500, "Zugangsdaten konnten nicht geladen werden: %v", err)
+		return
+	}
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
@@ -323,7 +327,11 @@ func (s *Server) handleDiscoverScan(w http.ResponseWriter, r *http.Request, u *u
 // ---------- rollout ----------
 
 func (s *Server) handleRollouts(w http.ResponseWriter, r *http.Request, u *user) {
-	rows, _ := s.db.Query(`SELECT id,target,method,status,message,agent_id,created,updated FROM rollouts ORDER BY id DESC LIMIT 500`)
+	rows, err := s.db.Query(`SELECT id,target,method,status,message,agent_id,created,updated FROM rollouts ORDER BY id DESC LIMIT 500`)
+	if err != nil {
+		httpErr(w, 500, "Verteilungen konnten nicht geladen werden: %v", err)
+		return
+	}
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
